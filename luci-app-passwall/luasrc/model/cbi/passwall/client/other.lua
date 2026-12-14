@@ -9,10 +9,38 @@ local has_xray = api.finded_com("xray")
 local has_nft_backend = api.is_finded("fw4") and api.is_finded("nft")
 
 local port_validate = function(self, value, t)
-	return value:gsub("-", ":")
+	value = api.trim(value or ""):gsub("%s+", ""):gsub("-", ":")
+	if value == "" then
+		return self.default or "disable"
+	end
+	if value == "disable" then
+		return "disable"
+	end
+	for part in value:gmatch("[^,]+") do
+		local p1, p2 = part:match("^(%d+):(%d+)$")
+		if p1 and p2 then
+			local n1, n2 = tonumber(p1), tonumber(p2)
+			if not (n1 and n2 and n1 >= 1 and n2 <= 65535 and n1 <= n2) then
+				return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
+			end
+		elseif part:match("^%d+$") then
+			local n = tonumber(part)
+			if not (n and n >= 1 and n <= 65535) then
+				return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
+			end
+		else
+			return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
+		end
+	end
+	return value
 end
 
 local function resolve_auto_dns_mode(map_obj, node_id)
+	local v2m = map_obj:get("@global[0]", "v2ray_dns_mode") or ""
+	local is_shunt = (node_id and node_id ~= "" and map_obj:get(node_id, "protocol") == "_shunt")
+	if not is_shunt and has_singbox and (v2m == "http3" or v2m == "tls" or v2m == "quic") then
+		return "sing-box"
+	end
 	local ref_id = node_id
 	if ref_id and ref_id ~= "" then
 		local ref_sec = map_obj:get(ref_id)
@@ -81,9 +109,9 @@ s_global:tab("adv", translate("Advanced DNS"))
 
 local cur_gnode_id = m:get("@global[0]", "node") or ""
 local cur_gnode_sec = (cur_gnode_id ~= "") and m:get(cur_gnode_id) or nil
-local is_simple_dns_takeover = (cur_gnode_sec and cur_gnode_sec.protocol == "_shunt" and cur_gnode_sec.shunt_mode == "simple" and cur_gnode_sec.simple_takeover ~= "0")
+local is_simple_dns_takeover = (cur_gnode_sec and cur_gnode_sec.protocol == "_shunt" and cur_gnode_sec.simple_takeover ~= "0")
 if is_simple_dns_takeover then
-	local spl_params_url = api.url("simple_shunt") .. ((cur_gnode_id ~= "simpleshunt") and ("?node=" .. api.UrlEncode(cur_gnode_id) .. "&tab=params") or "?tab=params")
+	local spl_params_url = api.url("simple_shunt") .. "?tab=params"
 	o = s_global:taboption("adv", DummyValue, "_simple_dns_notice", "")
 	o.template = m:template_path("/cbi/fullwidth_html")
 	o.rawhtml = true
@@ -221,10 +249,54 @@ local reboot_set_title = api.i18n.translate(has_nft_backend and "Clear NFTSET on
 o = s_global:taboption("adv", Flag, "flush_set_on_reboot", reboot_set_title, translate("Clear IPSET/NFTSET on service reboot. This may increase reboot time."))
 o.default = "0"
 
--- 2. Sub-Tab: Port Forwarding (forwarding)
+local active_acl_count = 0
+m:foreach("acl_rule", function(r)
+	if r.enabled == "1" then
+		active_acl_count = active_acl_count + 1
+	end
+end)
+local has_active_acl_rules = (active_acl_count > 0)
+
+-- 2. Sub-Tab: Port Forwarding & Transparent Proxy Scope (forwarding)
 s_global:tab("forwarding", translate("Forwarding Settings"))
-o = s_global:taboption("forwarding", DummyValue, "_forwarding_holder", "")
-o.template = m:template_path("/cbi/tab_holder")
+
+local o_fwd_div1 = s_global:taboption("forwarding", DummyValue, "_div_fwd_scope", "")
+o_fwd_div1.template = m:template_path("/cbi/section_divider")
+o_fwd_div1.divider_title = translate("Transparent Proxy Scope")
+o_fwd_div1.divider_desc = translate("Control whether the router itself and LAN client devices use transparent proxy")
+o_fwd_div1.is_first = true
+
+local fwd_acl_tip_html
+if m:get("@global[0]", "acl_enable") == "1" and active_acl_count > 0 then
+	fwd_acl_tip_html = string.format(
+		'<span style="color:#16a34a;font-weight:600;">● %s (%d)</span> · <a style="font-weight:600;text-decoration:underline;" href="%s">%s →</a>',
+		translate("Access Control Active"), active_acl_count, api.url("other") .. "?tab=acl", translate("Manage Device Policies"))
+else
+	fwd_acl_tip_html = string.format('<a style="font-weight:600;text-decoration:underline;" href="%s">%s →</a>',
+		api.url("other") .. "?tab=acl", translate("Want different devices to use different proxy modes/ports/nodes? Please use access control."))
+end
+
+local has_tproxy_glob, has_ipv6_tproxy_glob = api.get_transparent_proxy_support()
+if has_tproxy_glob then
+	o = s_global:taboption("forwarding", Flag, "localhost_proxy", translate("Localhost Proxy"), translate("When selected, localhost can transparent proxy."))
+	o.default = "1"
+	o.rmempty = false
+
+	o = s_global:taboption("forwarding", Flag, "client_proxy", translate("Client Proxy"),
+		translate("When selected, devices in LAN can transparent proxy. Otherwise, it will not be proxy. But you can still use access control to allow the designated device to proxy.")
+		.. "<br />" .. fwd_acl_tip_html)
+	o.default = "1"
+	o.rmempty = false
+else
+	local missing_html = string.format([[<div class="cbi-checkbox"><input class="cbi-input-checkbox" type="checkbox" disabled></div><div class="cbi-value-description"><font color="red">%s</font></div>]], translate("Missing components, transparent proxy is unavailable."))
+	o = s_global:taboption("forwarding", DummyValue, "localhost_proxy", translate("Localhost Proxy"))
+	o.rawhtml = true
+	o.cfgvalue = function() return missing_html end
+
+	o = s_global:taboption("forwarding", DummyValue, "client_proxy", translate("Client Proxy"), fwd_acl_tip_html)
+	o.rawhtml = true
+	o.cfgvalue = function() return missing_html end
+end
 
 -- 3. Sub-Tab: Core Parameters (core)
 if has_singbox or has_xray then
@@ -234,13 +306,6 @@ if has_singbox or has_xray then
 end
 
 -- 4. Sub-Tab: Access Control (acl)
-local active_acl_count = 0
-m:foreach("acl_rule", function(r)
-	if r.enabled == "1" then
-		active_acl_count = active_acl_count + 1
-	end
-end)
-local has_active_acl_rules = (active_acl_count > 0)
 local acl_tab_title = translate("Access control") .. (active_acl_count > 0 and string.format(" (%d)", active_acl_count) or "")
 s_global:tab("acl", acl_tab_title)
 o = s_global:taboption("acl", Flag, "acl_enable", translate("Access control") .. " " .. translate("Main switch"),
@@ -296,24 +361,6 @@ end
 o = s_global:taboption("app_update", DummyValue, "_app_version_embed")
 o.template = m:template_path("/app_update/app_version")
 o.com = com
-
-o = s_global:taboption("app_update", Value, "app_gh_proxy_url", translate("GitHub Proxy"),
-	translate("Use GitHub instead of proxy nodes for component updates."))
-o.default = ""
-o:value("", translate("Close(Not use)"))
-o:value("https://gh-proxy.org")
-o:value("https://v4.gh-proxy.org")
-o:value("https://cdn.gh-proxy.org")
-o:value("https://ghfast.top")
-o.cfgvalue = function()
-	return app_sec_id and m:get(app_sec_id, "gh_proxy_url") or ""
-end
-o.write = function(self, section, value)
-	m:set(ensure_app_sec(), "gh_proxy_url", value)
-end
-o.remove = function()
-	if app_sec_id then m:del(app_sec_id, "gh_proxy_url") end
-end
 
 local app_path_fields = {}
 local has_custom_app_path = false
@@ -377,8 +424,18 @@ end
 
 -- [[ Mounted Sections for Categorized Sub-Tabs ]] --
 
--- A. Mounted into `forwarding` Tab: Port Forwarding Settings
+-- A. Mounted into `forwarding` Tab: Port Exemptions & Advanced Forwarding
 s = m:section(NamedSection, "@global_forwarding[0]", "global_forwarding")
+
+local o_fwd_div2 = s:option(DummyValue, "_div_fwd_adv", "")
+o_fwd_div2.template = m:template_path("/cbi/section_divider")
+o_fwd_div2.divider_title = translate("Port Exemptions & Advanced Forwarding")
+o_fwd_div2.divider_desc_html = string.format(
+	'<span style="opacity:0.68;">%s · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
+	translate("Excluded destination ports, QUIC policy, and node local Socks listener"),
+	api.url("settings"),
+	translate("Common TCP/UDP forwarding ports are configured in Basic Settings"))
+o_fwd_div2.is_first = false
 
 o = s:option(Value, "tcp_no_redir_ports", translate("TCP No Redir Ports"))
 o.default = "disable"
@@ -393,20 +450,6 @@ o:value("disable", translate("No patterns are used"))
 o:value("1:65535", translate("All"))
 o.validate = port_validate
 
-o = s:option(Value, "tcp_redir_ports", translate("TCP Redir Ports"))
-o:value("1:65535", translate("All"))
-o:value("22,25,53,80,143,443,465,587,853,873,993,995,5222,8080,8443,9418", translate("Common Use"))
-o:value("80,443", translate("Only Web"))
-o.default = o.keylist[2]
-o.validate = port_validate
-
-o = s:option(Value, "udp_redir_ports", translate("UDP Redir Ports"),
-	(translate("The port settings support single ports and ranges.<br>Separate multiple ports with commas (,).<br>Example: 21,80,443,1000:2000."):gsub("<br>", " ")))
-o.default = "1:65535"
-o:value("1:65535", translate("All"))
-o:value("53", "DNS")
-o.validate = port_validate
-
 o = s:option(Flag, "udp_proxy_drop_ports", translate("Disable Proxy QUIC (UDP 443)"),
 	translate("Block UDP 443 on proxied destinations so browsers fall back to TCP/TLS, avoiding ISP UDP QoS throttling and improving domain shunt accuracy."))
 o.enabled = "443"
@@ -419,7 +462,7 @@ o.cfgvalue = function(self, section)
 	return (val ~= "disable" and val ~= "" and val ~= "0") and "443" or "disable"
 end
 
-local has_tproxy, has_ipv6_tproxy = api.get_transparent_proxy_support()
+local has_tproxy, has_ipv6_tproxy = has_tproxy_glob, has_ipv6_tproxy_glob
 if has_tproxy and has_ipv6_tproxy then
 	o = s:option(Flag, "ipv6_tproxy", translate("IPv6 TProxy"),
 		translate("Experimental feature. Make sure that your node supports IPv6."))
@@ -427,28 +470,6 @@ if has_tproxy and has_ipv6_tproxy then
 	o.rmempty = false
 end
 
-o = s:option(Value, "node_socks_port", translate("Node") .. " Socks " .. translate("Listen Port"))
-o.default = "1070"
-o.placeholder = "1070"
-o.datatype = "range(1,65535)"
-o.cfgvalue = function()
-	return m:get(global_sec_id, "node_socks_port") or "1070"
-end
-o.write = function(self, section, value)
-	m:set(global_sec_id, "node_socks_port", value)
-end
-o.remove = function() end
-
-o = s:option(Flag, "node_socks_bind_local", translate("Node") .. " Socks " .. translate("Bind Local"),
-	translate("When selected, it can only be accessed localhost."))
-o.default = "1"
-o.rmempty = false
-o.cfgvalue = function()
-	return m:get(global_sec_id, "node_socks_bind_local") or "1"
-end
-o.write = function(self, section, value)
-	m:set(global_sec_id, "node_socks_bind_local", value)
-end
 
 -- B. Mounted into `core` Tab: Sing-Box & Xray Settings
 if has_singbox then
@@ -717,17 +738,19 @@ o.cfgvalue = function(t, n)
 		nlabel = api.get_node_remarks(nsec) or nsec.remarks or nid
 	end
 	local scope_tag = ""
-	if nsec.protocol ~= "_shunt" then
+	if nsec.protocol == "_shunt" then
+		scope_tag = (nsec.simple_takeover == "0") and translate("Hybrid Shunt") or translate("Rule Shunt")
+	else
 		local chn = m:get(n, "chn_list") or "direct"
 		local tpm = m:get(n, "tcp_proxy_mode") or "proxy"
 		if chn == "proxy" then
-			scope_tag = translate("China List")
+			scope_tag = translate("Mainland China Only")
 		elseif (chn == "0" or chn == "") and tpm == "disable" then
-			scope_tag = translate("GFW List")
+			scope_tag = translate("GFW List Only")
 		elseif (chn == "0" or chn == "") and tpm ~= "disable" then
-			scope_tag = translate("Global Proxy")
+			scope_tag = api.is_returnhome_mode() and translate("Global Return-to-China") or translate("Global Proxy")
 		else
-			scope_tag = translate("Not China List")
+			scope_tag = translate("Bypass Mainland China")
 		end
 	end
 	local badge = string.format(
@@ -762,12 +785,11 @@ function s2.create(e, t)
 	TypedSection.create(e, uid)
 	m:set(uid, "enabled", "1")
 	m:set(uid, "port", tostring(next_port))
+	m:set(uid, "mixed", "1")
+	m:set(uid, "enable_auth", "0")
 	m:set(uid, "http_port", "0")
 	m:set(uid, "log", "0")
-	local first_norm = api.get_first_normal_node()
-	if first_norm then
-		m:set(uid, "node", first_norm[".name"])
-	end
+	m:set(uid, "node", "default")
 	m.uci:save(m.config)
 	luci.http.redirect(e.extedit:format(uid))
 end
@@ -824,10 +846,8 @@ function s2.remove(e, t)
 				local promoted = table.remove(dfbs, 1)
 				m:set(s[".name"], "default_node", promoted)
 				api.uci_set_c(s[".name"], "default_fallback_nodes", dfbs)
-			elseif s["shunt_mode"] == "simple" then
-				m:del(s[".name"], "default_node")
 			else
-				m:set(s[".name"], "default_node", "_direct")
+				m:del(s[".name"], "default_node")
 			end
 		end
 	end)
@@ -863,9 +883,23 @@ o.rmempty = false
 
 local o_socks = s2:option(ListValue, "node", translate("Socks Node"))
 o_socks.template = m:template_path("/cbi/nodes_listvalue")
-o_socks.group = {}
+o_socks.group = { "" }
+o_socks:value("default", translate("Follow Current Main Node"))
+o_socks.default = "default"
+o_socks.validate = function(self, value, section)
+	if value == "default" and m:get("@global[0]", "node") == section then
+		return nil, translate("This Socks instance is currently selected as the global outbound node and cannot be set to Follow Current Main Node.")
+	end
+	return value
+end
+o_socks.write = function(self, section, value)
+	if value == "default" then
+		m:set(section, "enable_autoswitch", "0")
+	end
+	return ListValue.write(self, section, value)
+end
 
-o = s2:option(Value, "port", "Socks " .. translate("Listen Port"))
+o = s2:option(Value, "port", translate("Listen Port"))
 o.datatype = "range(1,65535)"
 o.width = "7.5em"
 o.rmempty = false
@@ -878,15 +912,73 @@ o.cfgvalue = function(t, n)
 	local bind_addr = (m:get(n, "bind_local") == "1") and "127.0.0.1" or "0.0.0.0"
 	local is_active = (m:get("@global[0]", "socks_enabled") == "1" and m:get(n, "enabled") == "1") and "1" or "0"
 	local has_log = (m:get(n, "log") == "1") and "1" or "0"
+	local cfg_nid = m:get(n, "node") or ""
+	local cfg_nsec = (cfg_nid ~= "") and m:get(cfg_nid) or nil
+	local ntype = cfg_nsec and tostring(cfg_nsec.type or ""):lower() or ""
+	local core_supports_mixed = (ntype == "sing-box" or ntype == "xray" or (ntype == "socks" and (has_singbox or has_xray)) or (ntype == "" and (has_singbox or has_xray)))
+	local is_mixed = core_supports_mixed and ((m:get(n, "mixed") or "1") ~= "0" or ntype == "xray")
+	local proto_lbl = is_mixed and "Mixed (SOCKS5+HTTP)" or "SOCKS5"
 	local lines = {
-		string.format('<span class="_socks"></span> SOCKS5: <code>%s:%s</code>', xml.pcdata(bind_addr), xml.pcdata(socks_port))
+		string.format('<span class="_socks"></span> %s: <code>%s:%s</code>', proto_lbl, xml.pcdata(bind_addr), xml.pcdata(socks_port))
 	}
 	if http_port > 0 then
 		lines[#lines + 1] = string.format('<span class="_http"></span> HTTP: <code>%s:%d</code>', xml.pcdata(bind_addr), http_port)
 	end
+	local auth_user = api.trim(tostring(m:get(n, "username") or ""))
+	local auth_pass = tostring(m:get(n, "password") or "")
+	if m:get(n, "enable_auth") == "1" and auth_user ~= "" and auth_pass ~= "" then
+		lines[#lines + 1] = string.format(
+			'<span style="display:inline-block;margin-top:2px;padding:1px 7px;border-radius:999px;background:rgba(22,163,74,0.12);color:#15803d;font-size:11.5px;font-weight:600;">%s: %s</span>',
+			xml.pcdata(translate("Auth")), xml.pcdata(auth_user))
+	end
 	local cfg_node = m:get(n, "node") or ""
 	local run_node = api.get_cache_var(n)
-	if is_active == "1" and run_node and run_node ~= "" and (run_node ~= cfg_node or m:get(n, "enable_autoswitch") == "1") then
+	if cfg_node == "default" then
+		local eff_lbl = ""
+		if api.get_cache_var("ENABLED_DEFAULT_ACL") == "1" then
+			local g_run = api.get_cache_var("ACL_GLOBAL_node") or m:get("@global[0]", "node") or ""
+			if g_run == "socks_failover" then
+				local fo_act = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or ""
+				local fo_sec = (fo_act ~= "") and m:get(fo_act) or nil
+				local fo_rmk = (fo_sec and (fo_sec.remarks or api.get_node_remarks(fo_sec))) or fo_act
+				eff_lbl = translate("Smart Optimal") .. (fo_rmk ~= "" and (" → " .. fo_rmk) or "")
+			elseif g_run ~= "" then
+				local g_sec = m:get(g_run)
+				if g_sec and g_sec.protocol == "_shunt" then
+					local eff_def = g_sec.default_node or ""
+					if api.get_cache_var("FAILOVER_ACTIVE") == "1" and api.get_cache_var("FAILOVER_SHUNT_NODE") == g_run then
+						eff_def = api.get_cache_var("socks_failover") or eff_def
+					end
+					if eff_def == "" then
+						eff_def = require("luci.passwall.util_simple_shunt").get_effective_default_node(g_sec) or ""
+					end
+					local sub_lbl = ""
+					if eff_def == "_direct" then
+						sub_lbl = translate("Direct Connection")
+					elseif eff_def == "_blackhole" then
+						sub_lbl = translate("Blackhole (Block)")
+					elseif eff_def ~= "" then
+						local d_sec = m:get(eff_def)
+						sub_lbl = (d_sec and (d_sec.remarks or api.get_node_remarks(d_sec))) or eff_def
+					end
+					eff_lbl = translate("Simple Shunt") .. (sub_lbl ~= "" and (" → " .. sub_lbl) or "")
+				elseif g_sec then
+					eff_lbl = g_sec.remarks or api.get_node_remarks(g_sec) or g_run
+				end
+			end
+		else
+			local fb_id = (run_node and run_node ~= "" and run_node ~= "default") and run_node or (m:get("@global[0]", "node") or "")
+			local fb_sec = (fb_id ~= "" and fb_id ~= "default") and m:get(fb_id) or nil
+			if fb_sec then
+				eff_lbl = (fb_sec.protocol == "_shunt") and translate("Simple Shunt") or (fb_sec.remarks or api.get_node_remarks(fb_sec) or fb_id)
+			end
+		end
+		if eff_lbl ~= "" then
+			lines[#lines + 1] = string.format(
+				'<span style="display:inline-block;margin-top:2px;padding:1px 7px;border-radius:999px;background:rgba(37,99,235,0.12);color:#2563eb;font-size:11.5px;font-weight:600;">%s: %s</span>',
+				xml.pcdata(translate("Current Node")), xml.pcdata(eff_lbl))
+		end
+	elseif is_active == "1" and run_node and run_node ~= "" and (run_node ~= cfg_node or m:get(n, "enable_autoswitch") == "1") then
 		local rn_sec = m:get(run_node)
 		if rn_sec then
 			local rmk = rn_sec.remarks or api.get_node_remarks(rn_sec) or run_node
@@ -904,7 +996,7 @@ o.cfgvalue = function(t, n)
 end
 
 for _, v in pairs(nodes_table) do
-	local allow_when_empty = (v.protocol == "_shunt" and m:get(v.id, "shunt_mode") == "simple")
+	local allow_when_empty = (v.protocol == "_shunt")
 	if #normal_list > 0 or #iface_list > 0 or allow_when_empty then
 		if v.type == "Socks" then
 			if has_singbox or has_xray then

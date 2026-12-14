@@ -19,7 +19,27 @@ local has_chn = api.fs.access("/usr/share/passwall/rules/chnlist") or api.fs.acc
 local global_node = m:get("@global[0]", "node") or ""
 
 local port_validate = function(self, value, t)
-	return (value or ""):gsub("-", ":")
+	value = api.trim(value or ""):gsub("%s+", ""):gsub("-", ":")
+	if value == "" or value == "disable" then
+		return value
+	end
+	for part in value:gmatch("[^,]+") do
+		local p1, p2 = part:match("^(%d+):(%d+)$")
+		if p1 and p2 then
+			local n1, n2 = tonumber(p1), tonumber(p2)
+			if not (n1 and n2 and n1 >= 1 and n2 <= 65535 and n1 <= n2) then
+				return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
+			end
+		elseif part:match("^%d+$") then
+			local n = tonumber(part)
+			if not (n and n >= 1 and n <= 65535) then
+				return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
+			end
+		else
+			return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
+		end
+	end
+	return value
 end
 
 local nodes_table = {}
@@ -30,7 +50,7 @@ end
 local socks_list = {}
 if has_singbox or has_xray then
 	m:foreach("socks", function(sk)
-		if sk.enabled == "1" and sk.node then
+		if sk.enabled == "1" and sk.node and sk.node ~= "default" then
 			socks_list[#socks_list + 1] = {
 				id = sk[".name"],
 				remark = translate("Socks Config") .. " " .. string.format("[%s %s]", sk.port, translate("Port")),
@@ -178,7 +198,7 @@ o_node.write = function(self, section, value)
 	if (policy:formvalue(section) or "direct") ~= "custom" then
 		return
 	end
-	if value and value ~= "" and m:get(value, "protocol") == "_shunt" and m:get(value, "shunt_mode") == "simple" then
+	if value and value ~= "" and m:get(value, "protocol") == "_shunt" then
 		local cur_anode = m:get(section, self.option) or ""
 		local cur_def = m:get(value, "default_node")
 		local need_auto_def = (not cur_def or cur_def == "")
@@ -186,7 +206,7 @@ o_node.write = function(self, section, value)
 			or (cur_anode ~= value and m:get(value, "default_node_auto") == "1")
 		if need_auto_def then
 			local simple_util = require "luci.passwall.util_simple_shunt"
-			local pref_def = simple_util.get_first_proxy_node_id(luci.http.formvalue("node_save_before"))
+			local pref_def = simple_util.get_first_proxy_node_id()
 			if pref_def then
 				m:set(value, "default_node", pref_def)
 				m:set(value, "default_node_auto", "1")
@@ -211,6 +231,7 @@ o.cbid = function() return "node_save_before" end
 local hide_shunt_sel = s:option(HideValue, "_node_sel_shunt", "")
 hide_shunt_sel:depends({ node = "__never__" })
 
+local is_rh_scenario = api.is_returnhome_mode()
 local scope = s:option(ListValue, "_proxy_scope", translate("Proxy Scope"))
 if has_chn then
 	scope:value("chnroute", translate("China Mainland Whitelist (Domestic Direct / Overseas Proxy)"))
@@ -218,11 +239,13 @@ end
 if has_gfwlist then
 	scope:value("gfw", translate("GFW List Only (Blocked Domains Proxy / Others Direct)"))
 end
-scope:value("global", translate("Global Proxy (All Traffic via Node, Ideal for TV Box / Console)"))
+scope:value("global", is_rh_scenario
+	and translate("Global Return-to-China (All Traffic via Return Node, Ideal for Overseas TV Box)")
+	or translate("Global Proxy (All Traffic via Node, Ideal for TV Box / Console)"))
 if has_chn then
-	scope:value("returnhome", translate("Return-to-China Mode (Mainland China Traffic Only)"))
+	scope:value("returnhome", translate("Mainland China Only (Overseas Device Return-to-China Unlock)"))
 end
-scope.default = has_chn and "chnroute" or "global"
+scope.default = has_chn and (is_rh_scenario and "returnhome" or "chnroute") or "global"
 scope:depends({ _policy_mode = "custom", _node_sel_shunt = "" })
 scope.cfgvalue = function(self, section)
 	local chn = m:get(section, "chn_list") or (has_chn and "direct" or "0")
@@ -243,7 +266,10 @@ scope.remove = function() end
 
 if has_singbox or has_xray then
 	o = s:option(Flag, "remote_fakedns", "FakeDNS",
-		translate("Return virtual IPs for proxied domains to reduce DNS latency and assist streaming media unlocking."))
+		translate("Return virtual IPs for proxied domains to reduce DNS latency and assist streaming media unlocking.")
+		.. "<br /><span style='opacity:0.76;'>"
+		.. translate("Effective only on native Sing-Box/Xray nodes; automatically falls back to real Remote DNS on Socks or cross-process nodes.")
+		.. "</span>")
 	o.default = "0"
 	o.rmempty = false
 	o:depends({ _policy_mode = "custom", _node_sel_shunt = "" })
@@ -269,26 +295,16 @@ for _, v in ipairs(nodes_table) do
 	end
 end
 
----- 7. Inline Shunt Node Rules (when a dedicated shunt node other than global is selected)
-if current_node.protocol == "_shunt" and current_node[".name"] ~= global_node then
-	local before_cnt = #s.children
-	local shunt_lua = loadfile("/usr/lib/lua/luci/model/cbi/passwall/client/include/shunt_options.lua")
-	setfenv(shunt_lua, getfenv(1))(m, s, {
-		node = current_node,
-		verify_option = o_node,
-	})
-	for i = before_cnt + 1, #s.children do
-		local child = s.children[i]
-		if child and child.deps then
-			if #child.deps > 0 then
-				for _, dep in ipairs(child.deps) do
-					dep["_policy_mode"] = "custom"
-				end
-			else
-				child:depends("_policy_mode", "custom")
-			end
-		end
-	end
+---- 7. Link to Simple Shunt when a Shunt node is selected
+local o_acl_shunt_tip = s:option(DummyValue, "_acl_shunt_tip", translate("Simple Shunt"))
+o_acl_shunt_tip.rawhtml = true
+o_acl_shunt_tip:depends({ _policy_mode = "custom", _node_sel_shunt = "1" })
+o_acl_shunt_tip.cfgvalue = function()
+	return string.format(
+		'<span style="font-size:12.5px;">%s <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a></span>',
+		translate("Simple Shunt rules and parameters are managed centrally:"),
+		api.url("simple_shunt"),
+		translate("Open Simple Shunt"))
 end
 
 ---- 8. Optional Collapsible Per-Device Port & QUIC Overrides
@@ -327,22 +343,34 @@ o.validate = port_validate
 o:depends({ _policy_mode = "global", _custom_ports = "1" })
 o:depends({ _policy_mode = "custom", _custom_ports = "1" })
 
-local TCP_REDIR_PORTS = m:get("@global_forwarding[0]", "tcp_redir_ports") or ""
+local COMMON_TCP_PORTS = "22,25,53,80,143,443,465,587,853,873,993,995,5222,8080,8443,9418"
+local function fmt_global_port_label(v)
+	if not v or v == "" then return "" end
+	if v == COMMON_TCP_PORTS then return translate("Common Use") end
+	if v == "1:65535" then return translate("All") end
+	if v == "80,443" then return translate("Only Web") end
+	if v == "disable" then return translate("Do Not Forward (Disable)") end
+	return v
+end
+
+local TCP_REDIR_PORTS = m:get("@global_forwarding[0]", "tcp_redir_ports") or COMMON_TCP_PORTS
 o = s:option(Value, "tcp_redir_ports", translate("TCP Redir Ports"))
-o:value("", translate("Use global config") .. " (" .. TCP_REDIR_PORTS .. ")")
+o:value("", translate("Use global config") .. " (" .. fmt_global_port_label(TCP_REDIR_PORTS) .. ")")
 o:value("1:65535", translate("All"))
-o:value("22,25,53,80,143,443,465,587,853,873,993,995,5222,8080,8443,9418", translate("Common Use"))
+o:value(COMMON_TCP_PORTS, translate("Common Use"))
 o:value("80,443", translate("Only Web"))
+o:value("disable", translate("Do Not Forward (Disable)"))
 o.validate = port_validate
 o:depends({ _policy_mode = "global", _custom_ports = "1" })
 o:depends({ _policy_mode = "custom", _custom_ports = "1" })
 
-local UDP_REDIR_PORTS = m:get("@global_forwarding[0]", "udp_redir_ports") or ""
+local UDP_REDIR_PORTS = m:get("@global_forwarding[0]", "udp_redir_ports") or "1:65535"
 o = s:option(Value, "udp_redir_ports", translate("UDP Redir Ports"),
 	(translate("The port settings support single ports and ranges.<br>Separate multiple ports with commas (,).<br>Example: 21,80,443,1000:2000."):gsub("<br>", " ")))
-o:value("", translate("Use global config") .. " (" .. UDP_REDIR_PORTS .. ")")
+o:value("", translate("Use global config") .. " (" .. fmt_global_port_label(UDP_REDIR_PORTS) .. ")")
 o:value("1:65535", translate("All"))
-o:value("53", "DNS")
+o:value("disable", translate("Do Not Forward (Disable)"))
+o:value("53", "DNS (53)")
 o.validate = port_validate
 o:depends({ _policy_mode = "global", _custom_ports = "1" })
 o:depends({ _policy_mode = "custom", _custom_ports = "1" })
@@ -364,6 +392,7 @@ function m.on_before_save(self)
 		"dns_mode",
 		"v2ray_dns_mode",
 		"remote_dns",
+		"remote_dns_dot",
 		"remote_dns_doh",
 		"remote_dns_client_ip",
 		"remote_rewrite_ttl",
@@ -431,7 +460,7 @@ function m.on_before_save(self)
 			self:del(sec_id, "remote_fakedns")
 			clear_scope_fields()
 		else
-			local sc = scope:formvalue(sec_id) or (has_chn and "chnroute" or "global")
+			local sc = scope:formvalue(sec_id) or (has_chn and (is_rh_scenario and "returnhome" or "chnroute") or "global")
 			self:set(sec_id, "use_direct_list", "1")
 			self:set(sec_id, "use_proxy_list", "1")
 			self:set(sec_id, "use_block_list", "1")
@@ -451,7 +480,7 @@ function m.on_before_save(self)
 				self:set(sec_id, "tcp_proxy_mode", "disable")
 				self:set(sec_id, "udp_proxy_mode", "disable")
 			else
-				self:set(sec_id, "use_gfw_list", "1")
+				self:set(sec_id, "use_gfw_list", "0")
 				self:set(sec_id, "chn_list", "direct")
 				self:set(sec_id, "tcp_proxy_mode", "proxy")
 				self:set(sec_id, "udp_proxy_mode", "proxy")
@@ -462,7 +491,5 @@ function m.on_before_save(self)
 		end
 	end
 end
-
-m:appendTemplate("/include/node_change", { verify_option = o_node, shunt_list = api.jsonc.stringify(shunt_list) })
 
 return api.return_map(m)

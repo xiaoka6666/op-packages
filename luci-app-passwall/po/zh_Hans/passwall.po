@@ -367,36 +367,14 @@ msgstr "选择分组"
 msgid "Node Matching Rules"
 msgstr "节点匹配规则"
 
-msgid ""
-"Example: <code>^A && B && !C && D$</code><br>"
-"This means the node remark must start with A (^), include B, exclude C (!), and end with D ($).<br>"
-"Conditions are joined by <code>&&</code> (AND), and their order does not affect the result.<br>"
-"Multiple groups can be separated by <code>||</code> (OR), matching succeeds if any group matches.<br>"
-"Example: <code>A && B || C && D</code> means (A AND B) OR (C AND D)."
-msgstr ""
-"示例：<code>^A && B && !C && D$</code><br>"
-"表示节点备注需同时满足：以 A 开头（^）、包含 B、不包含 C（!）、并以 D 结尾（$）。<br>"
-"多个条件使用 <code>&&</code>（与）连接，条件顺序不影响结果。<br>"
-"多组条件之间可使用 <code>||</code>（或）分隔，任意一组匹配即视为成功。<br>"
-"示例：<code>A && B || C && D</code> 表示 (A 且 B) 或 (C 且 D)。"
+msgid "Example: <code>^A && B && !C && D$</code><br>This means the node remark must start with A (^), include B, exclude C (!), and end with D ($).<br>Conditions are joined by <code>&&</code> (AND), and their order does not affect the result.<br>Multiple groups can be separated by <code>||</code> (OR), matching succeeds if any group matches.<br>Example: <code>A && B || C && D</code> means (A AND B) OR (C AND D)."
+msgstr "示例：<code>^A && B && !C && D$</code><br>表示节点备注需同时满足：以 A 开头（^）、包含 B、不包含 C（!）、并以 D 结尾（$）。<br>多个条件使用 <code>&&</code>（与）连接，条件顺序不影响结果。<br>多组条件之间可使用 <code>||</code>（或）分隔，任意一组匹配即视为成功。<br>示例：<code>A && B || C && D</code> 表示 (A 且 B) 或 (C 且 D)。"
 
 msgid "Balancing Strategy"
 msgstr "负载均衡策略"
 
 msgid "Fallback Node"
 msgstr "后备节点"
-
-msgid "Use Custom Probe URL"
-msgstr "使用自定义探测网址"
-
-msgid "By default the built-in probe URL will be used, enable this option to use a custom probe URL."
-msgstr "默认使用内置的探测网址，启用此选项以使用自定义探测网址。"
-
-msgid "Probe URL"
-msgstr "探测网址"
-
-msgid "The URL used to detect the connection status."
-msgstr "用于检测连接状态的网址。"
 
 msgid "Probe Interval"
 msgstr "探测间隔"
@@ -580,9 +558,6 @@ msgstr "自动检测延迟"
 
 msgid "Show server address and port"
 msgstr "显示服务器地址和端口"
-
-msgid "URL Test Address"
-msgstr "URL 测试地址"
 
 msgid "URL Test"
 msgstr "URL 测试"
@@ -781,9 +756,6 @@ msgstr "此变量指定 geoip.dat 和 geosite.dat 文件所在的目录。"
 
 msgid "Shunt Rule"
 msgstr "分流规则"
-
-msgid "Shunt Rule Group"
-msgstr "分流规则组"
 
 msgid "Please note attention to the priority, the higher the order, the higher the priority."
 msgstr "请注意优先级问题，排序越上面优先级越高。"
@@ -1517,12 +1489,8 @@ msgstr "落地节点"
 msgid "Only support a layer of proxy."
 msgstr "仅支持一层代理。"
 
-msgid ""
-"Chained proxy works only with Xray or Sing-box nodes.<br>"
-"You can only use manual or imported nodes as chained nodes."
-msgstr ""
-"链式代理仅支持 Xray 或 Sing-box 节点。<br>"
-"仅支持手动添加或导入的节点用作链式节点。"
+msgid "Chained proxy works only with Xray or Sing-box nodes.<br>You can only use manual or imported nodes as chained nodes."
+msgstr "链式代理仅支持 Xray 或 Sing-box 节点。<br>仅支持手动添加或导入的节点用作链式节点。"
 
 msgid "Total Lines"
 msgstr "总行数："
@@ -1836,9 +1804,6 @@ msgstr "默认出站使用 FakeDNS"
 msgid "Enable FakeDNS for unmatched traffic routed through a proxy default outbound."
 msgstr "当默认出站为代理节点时，对未命中规则的代理域名启用 FakeDNS。"
 
-msgid "Used to check node availability for ordered failover."
-msgstr "用于检测节点可用性以实现按序故障转移。"
-
 msgid "Interval between health checks, e.g. 3m or 180s (minimum 10s)."
 msgstr "发起健康检查探测的时间间隔，如 3m 或 180s（最小 10s）。"
 
@@ -2000,9 +1965,6 @@ msgstr "主节点恢复后自动切回"
 
 msgid "Custom Health Check Settings"
 msgstr "自定义健康检测参数"
-
-msgid "Use built-in balanced probe parameters by default (Gstatic 204 check every 30s, 3s timeout, 1 retry). Enable to customize."
-msgstr "默认采用内置均衡检测策略（每 30 秒通过 Gstatic 204 检测一次，超时 3 秒，重试 1 次），勾选后可自定义。"
 
 msgid "Loading..."
 msgstr "正在加载..."
@@ -2304,15 +2266,6 @@ msgstr "当前已启用简洁分流模式。"
 msgid "Tip: Use Simple Shunt to route Domestic, AI, Streaming, and Telegram traffic automatically."
 msgstr "提示：推荐使用「简洁分流」自动分流国内外、AI、流媒体与 Telegram 流量："
 
-msgid "Simple Shunt is not initialized yet"
-msgstr "简洁分流尚未初始化"
-
-msgid "Create a default Simple Shunt node with built-in Domestic Direct, AI, Streaming, Telegram, and Overseas Proxy rules in one click."
-msgstr "一键创建简洁分流节点，并自动加载国内直连、AI 服务、流媒体、Telegram 与海外代理等常用规则预设。"
-
-msgid "Initialize Simple Shunt Now"
-msgstr "一键初始化简洁分流"
-
 msgid "Active Globally"
 msgstr "全局生效中"
 
@@ -2345,9 +2298,6 @@ msgstr "设为全局主出站"
 
 msgid "Subscribe / Import Nodes"
 msgstr "去订阅 / 导入节点"
-
-msgid "Shunt Node"
-msgstr "分流节点"
 
 msgid "Show Advanced Shunt Options"
 msgstr "⚙ 展开高级分流与规则集参数"
@@ -2853,9 +2803,6 @@ msgstr "同步开启「访问控制」总开关"
 msgid "Also Enable Socks Main Switch"
 msgstr "同步开启「Socks」总开关"
 
-msgid "Bind this Simple Shunt node to a specific rule group"
-msgstr "将当前简洁分流节点绑定到指定的分流规则分组"
-
 msgid "Configure Failover"
 msgstr "配置故障转移"
 
@@ -2897,15 +2844,6 @@ msgstr "前往故障转移"
 
 msgid "Remote anti-pollution DNS and domestic Direct DNS"
 msgstr "远程防污染 DNS 与国内直连 DNS"
-
-msgid "Remote rule-set mirror source, auto-refresh interval, and rule group binding"
-msgstr "远程规则集镜像源、自动刷新周期与分流规则分组绑定"
-
-msgid "Rule Group"
-msgstr "规则分组"
-
-msgid "Rule Set & Group"
-msgstr "规则集与分组"
 
 msgid "Shunt engine selection, full traffic/DNS takeover, and domestic Direct DNS"
 msgstr "选择分流核心、开启全局流量与 DNS 接管及国内域名直连解析"
@@ -3110,3 +3048,444 @@ msgstr "200 毫秒（保守稳定）"
 
 msgid "Units:ms. Above the comfort ceiling, a challenger must pass dual-sample verification and beat the active node by at least 35% and this margin across 2 consecutive scans before switching."
 msgstr "单位：毫秒。当前节点超出达标免扰延迟后，候选节点需通过双次采样校验，且连续 2 轮比当前节点快 35% 以上并领先不少于此差值才会切换。"
+
+msgid "Standard Shunt"
+msgstr "标准分流"
+
+msgid "Manage Shunt Rules"
+msgstr "管理分流规则"
+
+msgid "Create Standard Shunt Node"
+msgstr "创建标准分流节点"
+
+msgid "Standard Mode matches rules defined in Rule Manage -> Shunt Rule."
+msgstr "标准分流按「规则管理 -> 分流规则」中定义的规则列表逐条匹配。"
+
+msgid "Current node uses Standard Shunt and matches rules defined in Rule Manage -> Shunt Rule:"
+msgstr "当前节点为标准分流模式，匹配「规则管理 -> 分流规则」中的规则列表："
+
+msgid "Need custom rule-by-rule routing? Create a Standard Shunt node:"
+msgstr "如需使用传统自定义分流规则逐条指定出站，可新建标准分流节点："
+
+msgid "Define matching rules below, then assign outbound nodes in a Standard Shunt node and select it in Basic Settings."
+msgstr "在下方定义域名 / IP / Geo 匹配规则后，进入标准分流节点为各规则绑定出站节点，并在「基本设置」中选用该节点即可生效。"
+
+msgid "Standard Shunt Nodes"
+msgstr "已创建的标准分流节点"
+
+msgid "Default Outbound Preproxy"
+msgstr "默认出站前置代理"
+
+msgid "Optional pre-proxy node used to dial the default outbound node (chain proxy)."
+msgstr "可选的前置代理节点，用于中转拨号默认出站节点（链式代理）。"
+
+msgid "Invert"
+msgstr "反转匹配"
+
+msgid "Create"
+msgstr "创建"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Optional inbound filter. Leave unchecked to match both transparent proxy and local Socks traffic."
+msgstr "可选入站过滤；均不勾选时同时匹配透明代理与本地 Socks 入站流量。"
+
+msgid "Match traffic NOT hitting the conditions above (Sing-Box only)."
+msgstr "匹配未命中上述条件的流量（仅 Sing-Box 核心支持）。"
+
+msgid "Also supports 'geosite:name' and 'rule-set:remote:https://...' / 'rule-set:local:/path'."
+msgstr "同时支持直接粘贴 'geosite:名称' 以及 'rule-set:remote:https://...' / 'rule-set:local:/路径'。"
+
+msgid "Also supports 'geoip:code' and 'rule-set:remote:https://...' / 'rule-set:local:/path'."
+msgstr "同时支持直接粘贴 'geoip:代码' 以及 'rule-set:remote:https://...' / 'rule-set:local:/路径'。"
+
+msgid "No Shunt Core Detected"
+msgstr "未检测到分流核心组件"
+
+msgid "Simple Shunt requires Sing-Box or Xray. Install either core component first to enable rule-based traffic and DNS shunting."
+msgstr "简洁分流依赖 Sing-Box 或 Xray 核心组件，请先安装其中任意一种核心以启用基于规则的流量与 DNS 分流。"
+
+msgid "%d / %d rules enabled"
+msgstr "已启用 %d / %d 条规则"
+
+msgid "No proxy node"
+msgstr "未配置代理节点"
+
+msgid "Smart Optimal (Primary-Backup) is enabled: this node is monitored as primary, automatically failing over on outage and restoring on recovery."
+msgstr "智能优选（主备容灾）已开启：此处所选节点将作为主节点监控，故障时自动切换备选并在恢复后切回。"
+
+msgid "Smart Optimal (Latency Optimal) is enabled: default outbound is automatically managed and switched to the optimal node (this selection serves as the initial baseline)."
+msgstr "智能优选（延迟优选）已开启：默认出站由智能优选自动托管并择优切换（此处所选仅作初始基准节点）。"
+
+msgid "Superseded while Global Smart Optimal manages the default outbound; per-rule fallback nodes and preproxy below remain unaffected."
+msgstr "全局智能优选开启期间由智能优选统一接管默认出站切换，此项暂不生效；下方各分流规则独立指定的备用节点与前置代理不受影响。"
+
+msgid "Engine selection, full traffic/DNS takeover, and domestic Direct DNS"
+msgstr "分流核心选择、全量流量/DNS 接管与国内域名直连 DNS"
+
+msgid "Rule Set Settings"
+msgstr "规则集设置"
+
+msgid "Remote rule-set mirror source and auto-refresh interval"
+msgstr "远程规则集镜像源与自动更新周期"
+
+msgid "Restore missing built-in rule presets without overwriting your existing custom rules?"
+msgstr "将补全缺失的内置常用分流规则（不会覆盖或删除您已有的自定义规则），确定继续？"
+
+msgid "Complete Default Presets"
+msgstr "补全默认预设"
+
+msgid "Custom Rule"
+msgstr "自定义规则"
+
+msgid "Duplicate Copy"
+msgstr "副本"
+
+msgid "Clone this rule above the original for quick per-device or custom overrides"
+msgstr "在此规则上方克隆一条副本，便于快速配置按设备或特定域名的优先分流覆盖"
+
+msgid "Simple Shunt rules and parameters are managed centrally:"
+msgstr "简洁分流规则与参数在此统一管理："
+
+msgid "Running Scenario"
+msgstr "运行场景"
+
+msgid "Automatically adapts built-in 204 probe targets, proxy/direct DNS direction, and routing defaults across the entire plugin."
+msgstr "自动联动全站内置 204 测速/优选探测源、代理/直连 DNS 解析方向与默认分流策略。"
+
+msgid "Mainland Outbound (Access Overseas Network)"
+msgstr "境内出海（访问海外网络）"
+
+msgid "Overseas Return-to-China (Unlock Mainland Media & Services)"
+msgstr "海外回国（解锁国内影音与大陆服务）"
+
+msgid "Return-to-China Routing Active"
+msgstr "海外回国路由已生效"
+
+msgid "Mainland China domains and IPs tunnel through your return node with domestic DNS, while all overseas local traffic goes direct. For media-only unlock (saving home upload bandwidth), switch Proxy Node to Simple Shunt."
+msgstr "中国大陆域名与 IP 经回国节点及国内 DNS 转发，海外本地流量全部直连；如需「仅解锁国内影音版权」以节省国内家宽上行，请将节点切换为简洁分流。"
+
+msgid "Return-to-China Scenario"
+msgstr "海外回国场景"
+
+msgid "Primary return-to-China outbound used by rules set to 'Use default outbound node' (unmatched local overseas traffic automatically goes direct)."
+msgstr "供下方设为「使用默认出站节点」的回国规则调用的主回国节点（未命中的海外本地流量自动走直连，不占用回国带宽）。"
+
+msgid "Load Return-to-China Presets"
+msgstr "加载回国分流预设"
+
+msgid "Reset to Return-to-China Presets"
+msgstr "切换为回国分流预设"
+
+msgid "Reset to Outbound Presets"
+msgstr "切换为出海分流预设"
+
+msgid "Replace the entire rule list with the built-in presets for the current scenario? Existing custom rules will be removed."
+msgstr "确定将当前规则列表整体替换为当前运行场景的内置预设规则？（现有的自定义规则将被替换）"
+
+msgid "Use built-in balanced probe parameters by default (automatic 204 check every 30s matched to Outbound / Return-to-China scenario, 3s timeout, 1 retry). Enable to customize."
+msgstr "默认采用内置均衡探测参数（每 30 秒自动按当前出海/回国场景执行 204 连通性检测，超时 3 秒，重试 1 次）。开启后可微调探测频率与超时。"
+
+msgid "Mainland China Only (Recommended)"
+msgstr "仅代理中国大陆（推荐）"
+
+msgid "Mainland China Only"
+msgstr "仅代理中国大陆"
+
+msgid "Global Return-to-China"
+msgstr "全局回国"
+
+msgid "Bypass Mainland China"
+msgstr "绕过中国大陆"
+
+msgid "Mainland China domains and IPs tunnel through your return node with domestic DNS, while overseas local traffic goes direct. For media-only unlock (saving home upload bandwidth), switch Proxy Node to Simple Shunt."
+msgstr "中国大陆域名与 IP 经回国节点与国内 DNS 解析访问，海外本地流量直连；若仅需解锁国内影音以节省家宽上行带宽，建议将代理节点切换为「简洁分流」。"
+
+msgid "Custom Direct / Proxy / Block lists in Rule Manage remain active automatically in all presets."
+msgstr "「规则管理」中的自定义直连、代理与屏蔽列表在所有预设模式下均自动常驻生效。"
+
+msgid "Effective only under single-process native Sing-Box/Xray takeover; automatically falls back to real Remote DNS when Smart Optimal or cross-process proxy is active."
+msgstr "仅在单进程原生 Sing-Box / Xray 接管下生效；开启「智能优选」或使用跨进程代理时将自动回退为真实远程 DNS 解析以避免虚地址黑洞。"
+
+msgid "Mainland China Only (Overseas Device Return-to-China Unlock)"
+msgstr "仅代理中国大陆（海外设备回国解锁）"
+
+msgid "Effective only on native Sing-Box/Xray nodes; automatically falls back to real Remote DNS on Socks or cross-process nodes."
+msgstr "仅对原生 Sing-Box / Xray 节点生效；选用 Socks 或跨进程节点时将自动回退为真实远程 DNS 解析。"
+
+msgid "This port tunnels directly through the active outbound node without ipset/ChinaDNS-NG shunting; for a rule-shunted LAN SOCKS5 port, use Simple Shunt."
+msgstr "该端口直通当前出站节点（不经过透明代理 ipset 与 ChinaDNS-NG 分流）；如需带分流规则的局域网 Socks5 端口，请使用「简洁分流」。"
+
+msgid "Hybrid Shunt"
+msgstr "混合分流"
+
+msgid "Rule Shunt"
+msgstr "规则分流"
+
+msgid "Global Return-to-China (All Traffic via Return Node, Ideal for Overseas TV Box)"
+msgstr "全局回国（所有流量走回国节点，适合海外电视盒）"
+
+msgid "Recommended. Let Sing-Box/Xray handle all traffic and DNS centrally via the Simple Shunt table. Uncheck for Hybrid Mode (fronting Simple Shunt with Basic Settings routing preset and Rule Manage custom Direct/Proxy/Block lists)."
+msgstr "推荐保持开启，由 Sing-Box/Xray 核心完全按简洁分流表统一接管流量与 DNS。取消勾选则进入混合分流模式（前置生效“基本设置”分流预设与“规则管理”自定义直连/代理/屏蔽列表）。"
+
+msgid "Remote DNS (DoT)"
+msgstr "远程 DNS (DoT)"
+
+msgid "Remote DNS (DoQ)"
+msgstr "远程 DNS (DoQ)"
+
+msgid "Format: Host[:Port][,IP] or IP[:Port] (optional IP avoids bootstrap DNS lookup)"
+msgstr "格式：域名[:端口][,IP] 或 IP[:端口]（可选绑定 IP 免引导解析）"
+
+msgid "Forwarding Ports"
+msgstr "转发端口"
+
+msgid "TCP and UDP destination ports intercepted by transparent proxy"
+msgstr "透明代理拦截转发的 TCP 与 UDP 目标端口"
+
+msgid "Do Not Forward (Disable)"
+msgstr "不转发（关闭）"
+
+msgid "Invalid port or port range (e.g. 80,443,1000:2000)"
+msgstr "端口或端口范围格式无效（示例：80,443,1000:2000）"
+
+msgid "Port Exemptions & Advanced Forwarding"
+msgstr "端口豁免与高级转发"
+
+msgid "Excluded destination ports, QUIC policy, and node local Socks listener"
+msgstr "不转发端口黑名单、QUIC 策略及节点本地 Socks 监听"
+
+msgid "Common TCP/UDP forwarding ports are configured in Basic Settings"
+msgstr "常用 TCP/UDP 转发端口请在基本设置中调整"
+
+msgid "Missing TProxy Components"
+msgstr "缺少透明代理组件"
+
+msgid "Transparent Proxy Off"
+msgstr "本机与客户端透明代理已关"
+
+msgid "Client Proxy Off"
+msgstr "客户端透明代理已关"
+
+msgid "Localhost Proxy Off"
+msgstr "本机透明代理已关"
+
+msgid "Global traffic and domain/IP shunting are currently managed centrally by Simple Shunt. Lists on this tab apply when using a normal proxy node (or when Simple Shunt full takeover is turned off)."
+msgstr "当前由「简洁分流」统一接管全局流量与域名/IP 分流；本页列表在使用普通节点（或关闭简洁分流全接管）时生效。"
+
+msgid "One IPv4/IPv6 address or CIDR per line. Matched destination IPs are routed via proxy (explicit remote private subnets such as 10.8.0.0/16 automatically penetrate built-in RFC private direct exemptions)."
+msgstr "每行一个 IPv4/IPv6 地址或网段，命中的目标 IP 强制走代理（显式填入远端内网段如 10.8.0.0/16 时，会自动穿透内置私网直连豁免）。"
+
+msgid "Must be a valid HTTP(S) URL."
+msgstr "必须为有效的 HTTP(S) 链接地址。"
+
+msgid "At least one valid rule source URL is required."
+msgstr "至少需要保留一条有效的规则源地址。"
+
+msgid "Sing-Box Simple Shunt automatically downloads and refreshes .srs rule sets according to Shunt Parameters; the GFW/China/Geosite files below serve normal node presets, hybrid shunting, and geosite: tag expansion."
+msgstr "Sing-Box 简洁分流会按“分流参数”自动下载并刷新 .srs 规则集；下方 GFW / 中国大陆列表与 Geosite 库供普通节点分流预设、混合分流模式及 geosite: 标签展开使用。"
+
+msgid "Advanced: Custom Rule Source URLs"
+msgstr "高级：自定义规则源地址"
+
+msgid "Customized"
+msgstr "已自定义"
+
+msgid "Recommended Defaults"
+msgstr "默认推荐源"
+
+msgid "Sing-Box .srs Rule-Set Mirror"
+msgstr "Sing-Box .srs 规则集源"
+
+msgid "Preconfigured with actively maintained upstream feeds. Multi-source lists merge and deduplicate automatically, skipping any unreachable sub-source without aborting."
+msgstr "默认已内置持续维护的推荐源；多源列表自动合并去重，单个子源异常时自动跳过而不中断整体更新。"
+
+msgid "Restore Default Sources"
+msgstr "恢复默认推荐源"
+
+msgid "Restore all rule source URLs to the built-in recommended defaults?"
+msgstr "确认将所有规则下载源恢复为内置的默认推荐地址吗？"
+
+msgid "Recommended"
+msgstr "推荐"
+
+msgid "Main List"
+msgstr "主列表"
+
+msgid "Add-on"
+msgstr "附加增补"
+
+msgid "Multiple sources merge and deduplicate automatically. Keep at least one [Main List] when adding [Add-on] items."
+msgstr "多条源地址会自动合并去重；添加 [附加增补] 子集时请务必同时保留至少一条 [主列表]。"
+
+msgid "Used by Xray routing and ChinaDNS-NG geosite: tag expansion."
+msgstr "供 Xray 路由分流及 ChinaDNS-NG 的 geosite: 域名标签展开共同使用。"
+
+msgid "Used to expand geosite: tags in Custom Rule Lists and Simple Shunt Hybrid Mode."
+msgstr "供“自定义规则列表”与简洁分流混合模式中的 geosite: 域名标签展开使用。"
+
+msgid "for geosite: tag expansion"
+msgstr "供 geosite: 标签展开"
+
+msgid "Auto (GitHub Raw when proxied, jsDelivr CDN when direct)"
+msgstr "自动（代理连通直连 GitHub，未代理走 jsDelivr 镜像）"
+
+msgid "Daily (Recommended)"
+msgstr "每天定时（推荐）"
+
+msgid "Weekly (Every Monday)"
+msgstr "每周定时（每周一）"
+
+msgid "Fixed Interval"
+msgstr "定时间隔"
+
+msgid "Recommended after 06:00 when upstream daily rule builds complete."
+msgstr "建议设为 06:00 之后（上游每日规则库通常在凌晨 05:00~06:00 完成构建发布）。"
+
+msgid "Update Interval"
+msgstr "更新间隔"
+
+msgid "Every 6 hours"
+msgstr "每 6 小时"
+
+msgid "Every 12 hours"
+msgstr "每 12 小时"
+
+msgid "Auto Update"
+msgstr "自动更新"
+
+msgid "Checked items participate in scheduled & batch updates:"
+msgstr "勾选控制自动更新与批量更新："
+
+msgid "Select All"
+msgstr "全选"
+
+msgid "Clear"
+msgstr "清空"
+
+msgid "Update only this rule file now without changing scheduled auto-update selection"
+msgstr "仅立即单独更新此项规则，不改变自动更新勾选范围"
+
+msgid "Update"
+msgstr "单更"
+
+msgid "Update Selected"
+msgstr "手动更新已勾选"
+
+msgid "Auto Update: Disabled"
+msgstr "自动更新：已关闭"
+
+msgid "Auto Update: Enabled (no rules checked)"
+msgstr "自动更新：已开启（未勾选规则项）"
+
+msgid "Daily"
+msgstr "每天"
+
+msgid "Every %s hours"
+msgstr "每 %s 小时"
+
+msgid "Auto Update:"
+msgstr "自动更新："
+
+msgid "%d selected"
+msgstr "已选 %d 项"
+
+msgid "Mixed Port (SOCKS5 + HTTP)"
+msgstr "混合端口 (Mixed: SOCKS5 + HTTP)"
+
+msgid "Accept both SOCKS5 (with UDP) and HTTP/HTTPS requests on the single listen port above (automatically active on Sing-Box & Xray nodes)."
+msgstr "在上方同一监听端口同时支持 SOCKS5（含 UDP）与 HTTP/HTTPS 代理请求（Sing-Box 与 Xray 节点下自动生效）。"
+
+msgid "Separate HTTP Port"
+msgstr "额外独立 HTTP 端口"
+
+msgid "Optional. Expose an additional standalone HTTP port (only needed when Mixed Port is disabled or when using a standalone non-Mixed core such as native Hysteria2)."
+msgstr "可选。额外开放一个独立 HTTP 端口（仅在关闭混合端口，或使用原生 Hysteria2 等不支持单端口混合的独立核心时需要）。"
+
+msgid "Port must be between 1 and 65535."
+msgstr "端口号必须在 1 到 65535 之间。"
+
+msgid "Separate HTTP port cannot be identical to Listen Port; enable Mixed Port above to share one port."
+msgstr "独立 HTTP 端口不能与主监听端口相同；如需单端口复用请直接开启上方的“混合端口”。"
+
+msgid "Enable Authentication"
+msgstr "启用账号认证"
+
+msgid "Require username and password on this instance (shared across Mixed, SOCKS5, and HTTP ports; recommended on shared LANs or remote access)."
+msgstr "为此代理实例开启账号密码校验（同实例下的 Mixed、SOCKS5 与 HTTP 端口统一共用同一套账密；建议在共享局域网或外网连回场景开启）。"
+
+msgid "Username cannot be empty when authentication is enabled."
+msgstr "启用账号认证时用户名不能为空。"
+
+msgid "Username cannot contain spaces, colons (:), or control characters."
+msgstr "用户名不能包含空格、冒号 (:) 或控制字符。"
+
+msgid "Password cannot be empty when authentication is enabled."
+msgstr "启用账号认证时密码不能为空。"
+
+msgid "Password cannot contain control characters."
+msgstr "密码不能包含控制字符。"
+
+msgid "Auth"
+msgstr "认证"
+
+msgid "Follow Current Main Node"
+msgstr "跟随当前主节点"
+
+msgid "This Socks instance is currently selected as the global outbound node and cannot be set to Follow Current Main Node."
+msgstr "当前 Socks 实例已被全局主节点引用，不能设置为跟随当前主节点。"
+
+msgid "Batch TCPing"
+msgstr "批量 TCPing"
+
+msgid "Auto TCPing"
+msgstr "自动 TCPing"
+
+msgid "Show Address"
+msgstr "显示地址"
+
+msgid "Automatically test TCPing on page load (cached for 2.5m; uncheck for large node lists)"
+msgstr "进入列表时自动检测 TCPing 延迟（结果缓存 2.5 分钟；节点较多时可取消勾选改为按需批量测试）"
+
+msgid "Temporarily display server address and port below node remarks"
+msgstr "在节点列表备注下方显示服务器地址与端口（本地即时切换，防截图泄露默认隐藏）"
+
+msgid "Every 3 hours"
+msgstr "每 3 小时"
+
+msgid "Recommended 03:00–05:30 off-peak sync; skips proxy reload automatically when nodes are unchanged."
+msgstr "推荐凌晨 03:00–05:30 错峰同步；节点无变化时仅刷新流量与到期信息，不重启代理服务。"
+
+msgid "+Boot"
+msgstr "+开机"
+
+msgid "Boot Update"
+msgstr "开机更新"
+
+msgid "Manual Update"
+msgstr "手动更新"
+
+msgid "Click to configure subscription auto-update schedule"
+msgstr "点击配置此订阅的自动更新计划"
+
+msgid "Last Update"
+msgstr "上次更新"
+
+msgid "Updated"
+msgstr "更新于"
+
+msgid "Update Failed"
+msgstr "更新失败"
+
+msgid "Fetch failed"
+msgstr "拉取失败"
+
+msgid "Nodes unchanged"
+msgstr "节点无变化"
+
+msgid "Updated successfully"
+msgstr "更新成功"
+
+msgid "Never updated"
+msgstr "尚未更新"

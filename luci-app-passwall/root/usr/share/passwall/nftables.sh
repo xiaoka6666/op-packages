@@ -8,6 +8,7 @@ NFTABLE_NAME="inet passwall"
 NFTSET_LOCAL="psw_local"
 NFTSET_WAN="psw_wan"
 NFTSET_LAN="psw_lan"
+NFTSET_LAN_PROXY="psw_lan_proxy"
 NFTSET_VPS="psw_vps"
 NFTSET_SHUNT="psw_shunt"
 NFTSET_GFW="psw_gfw"
@@ -19,6 +20,7 @@ NFTSET_BLOCK="psw_block"
 NFTSET_LOCAL6="psw_local6"
 NFTSET_WAN6="psw_wan6"
 NFTSET_LAN6="psw_lan6"
+NFTSET_LAN_PROXY6="psw_lan_proxy6"
 NFTSET_VPS6="psw_vps6"
 NFTSET_SHUNT6="psw_shunt6"
 NFTSET_GFW6="psw_gfw6"
@@ -55,7 +57,7 @@ EXCLUDE_VPSIP="^(0\.0\.0\.0|127\.0\.0\.1|1\.1\.1\.1|1\.1\.1\.2|8\.8\.8\.8|8\.8\.
 
 factor() {
 	local ports="$1"
-	if [ -z "$1" ] || [ -z "$2" ] || [ "$ports" = "1:65535" ]; then
+	if [ -z "$1" ] || [ -z "$2" ] || [ "$ports" = "1:65535" ] || [ "$ports" = "disable" ]; then
 		echo ""
 	# acl mac address
 	elif echo "$1" | grep -qE '([A-Fa-f0-9]{2}:){5}[A-Fa-f0-9]{2}'; then
@@ -276,6 +278,8 @@ load_acl() {
 			[ "$udp_proxy_drop_ports" = "default" ] && udp_proxy_drop_ports=$UDP_PROXY_DROP_PORTS
 			[ "$tcp_redir_ports" = "default" ] && tcp_redir_ports=$TCP_REDIR_PORTS
 			[ "$udp_redir_ports" = "default" ] && udp_redir_ports=$UDP_REDIR_PORTS
+			[ "$tcp_redir_ports" = "disable" ] && tcp_no_redir_ports="1:65535"
+			[ "$udp_redir_ports" = "disable" ] && udp_no_redir_ports="1:65535"
 
 			[ -n "$(get_cache_var "ACL_${sid}_node")" ] && node=$(get_cache_var "ACL_${sid}_node")
 			[ -n "$(get_cache_var "ACL_${sid}_redir_port")" ] && {
@@ -301,7 +305,7 @@ load_acl() {
 			use_shunt_node=0
 			[ -n "$node" ] && [ "$(config_n_get $node protocol)" = "_shunt" ] && {
 				use_shunt_node=1
-				[ "${use_global_config}" = "0" ] && [ "$(config_n_get $node shunt_mode)" = "simple" ] && [ "$(config_n_get $node simple_takeover 1)" = "1" ] && {
+				[ "${use_global_config}" = "0" ] && [ "$(config_n_get $node simple_takeover 1)" = "1" ] && {
 					use_direct_list=0
 					use_proxy_list=0
 					use_block_list=0
@@ -413,6 +417,16 @@ load_acl() {
 
 				local dns_redirect
 				[ $(config_n_get @global[0] dns_redirect "1") = "1" ] && dns_redirect=53
+				local _acl_is_rh=0
+				local _glob_is_rh=0
+				is_returnhome_mode && _glob_is_rh=1
+				if [ "$chn_list" = "proxy" ]; then
+					_acl_is_rh=1
+				elif [ "$_glob_is_rh" = "1" ] && [ "$chn_list" = "0" ] && [ "${use_gfw_list:-0}" = "0" ] && [ "$tcp_proxy_mode" != "disable" ]; then
+					_acl_is_rh=1
+				fi
+				local _acl_black_static="$NFTSET_BLACK_STATIC"
+				local _acl_black6_static="$NFTSET_BLACK6_STATIC"
 				if ([ -n "$tcp_port" ] && [ -n "${tcp_proxy_mode}" ]) || ([ -n "$udp_port" ] && [ -n "${udp_proxy_mode}" ]); then
 					[ "${use_proxy_list}" = "1" ] && {
 						[ "${use_global_config}" = "0" ] && {
@@ -420,6 +434,14 @@ load_acl() {
 							black6_set_name="psw_${sid}_black6"
 							gen_nftset $black_set_name ipv4_addr "2d"
 							gen_nftset $black6_set_name ipv6_addr "2d"
+							if [ "$_acl_is_rh" != "$_glob_is_rh" ]; then
+								_acl_black_static="psw_${sid}_black_static"
+								_acl_black6_static="psw_${sid}_black6_static"
+								gen_nftset $_acl_black_static ipv4_addr 0
+								gen_nftset $_acl_black6_static ipv6_addr 0
+								filter_stock_user_ip_rules proxy_ip "$_acl_is_rh" | grep -E "$IPv4_REGEX" | insert_nftset $_acl_black_static
+								filter_stock_user_ip_rules proxy_ip "$_acl_is_rh" | grep -E "$IPv6_REGEX" | insert_nftset $_acl_black6_static
+							fi
 						}
 					}
 					[ "${use_gfw_list}" = "1" ] && {
@@ -441,37 +463,23 @@ load_acl() {
 							gen_nftset $shunt6_set_name ipv6_addr "2d"
 							gen_nftset $shunt6_set_name_static ipv6_addr 0
 							# 预加载分流规则 ip 到 nftset
-							local GEOIP_CODE=""
-							local shunt_group=$(echo "$(config_n_get $node shunt_group)" | tr 'A-Z' 'a-z')
-							[ "$shunt_group" = "default" ] && shunt_group=""
-							local shunt_id r_group r_target
-							if [ "$(config_n_get $node shunt_mode)" = "simple" ]; then
-								local eff_def=$(lua -e "local api = require 'luci.passwall.api'; local s = require 'luci.passwall.util_simple_shunt'; print(s.get_effective_default_node(api.uci_get_c('$node')) or '_direct')" 2>/dev/null)
-								local spl_ids=$(uci show $CONFIG | grep "=simple_shunt_rule" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
-								for shunt_id in $spl_ids; do
-									[ "$(config_n_get ${shunt_id} enabled 1)" = "0" ] && continue
-									r_group=$(echo "$(config_n_get ${shunt_id} group)" | tr 'A-Z' 'a-z')
-									[ "$r_group" = "default" ] && r_group=""
-									[ "${shunt_group}" != "${r_group}" ] && continue
-									r_target=$(config_n_get ${shunt_id} node)
-									[ "$r_target" = "_default" ] && r_target="$eff_def"
-									[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
-									uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $shunt_set_name_static
-									uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $shunt6_set_name_static
-								done
-							else
-								local shunt_ids=$(uci show $CONFIG | grep "=shunt_rules" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
-								for shunt_id in $shunt_ids; do
-									r_group=$(echo "$(config_n_get ${shunt_id} group)" | tr 'A-Z' 'a-z')
-									[ "$r_group" = "default" ] && r_group=""
-									[ "${shunt_group}" != "${r_group}" ] && continue
-									r_target=$(config_n_get $node ${shunt_id})
-									[ "$r_target" = "_default" ] && r_target=$(config_n_get $node default_node _direct)
-									[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
-									config_n_get $shunt_id ip_list | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $shunt_set_name_static
-									config_n_get $shunt_id ip_list | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $shunt6_set_name_static
-								done
-							fi
+							local shunt_id r_target r_inb
+							local eff_def=$(lua -e "local api = require 'luci.passwall.api'; local s = require 'luci.passwall.util_simple_shunt'; print(s.get_effective_default_node(api.uci_get_c('$node')) or '_direct')" 2>/dev/null)
+							local spl_ids=$(uci show $CONFIG | grep "=simple_shunt_rule" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
+							for shunt_id in $spl_ids; do
+								[ "$(config_n_get ${shunt_id} enabled 1)" = "0" ] && continue
+								[ "$(config_n_get ${shunt_id} invert 0)" = "1" ] && continue
+								[ -n "$(uci -q get $CONFIG.$shunt_id.sources)" ] && continue
+								[ -n "$(config_n_get ${shunt_id} port)" ] && continue
+								[ -n "$(uci -q get $CONFIG.$shunt_id.protocol)" ] && continue
+								r_inb="$(uci -q get $CONFIG.$shunt_id.inbound)"
+								[ -n "$r_inb" ] && ! echo " $r_inb " | grep -q " tproxy " && continue
+								r_target=$(config_n_get ${shunt_id} node)
+								[ "$r_target" = "_default" ] && r_target="$eff_def"
+								[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
+								uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $shunt_set_name_static
+								uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $shunt6_set_name_static
+							done
 						}
 					}
 					[ -n "${dns_redirect_port}" ] && dns_redirect=${dns_redirect_port}
@@ -508,17 +516,17 @@ load_acl() {
 						[ "${use_direct_list}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "${_ipt_source} ip6 daddr" "$NFTSET_WHITE6" "counter return comment \"$remarks\""
 					}
 
-					[ "$acl_core_drop" != "1" ] && [ "$tcp_proxy_drop_ports" != "disable" ] && {
+					[ -n "$tcp_port" ] && [ "$acl_core_drop" != "1" ] && [ "$tcp_proxy_drop_ports" != "disable" ] && {
 						[ "$PROXY_IPV6" = "1" ] && [ "$_ipv4" != "1" ] && {
 							[ "${use_fakedns}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp ${_ipt_source} $(factor $tcp_proxy_drop_ports "tcp dport") ip6 daddr $FAKE_IP_6 counter reject comment \"$remarks\"" 2>/dev/null
-							[ "${use_proxy_list}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto tcp ${_ipt_source} $(factor $tcp_proxy_drop_ports "tcp dport") ip6 daddr" "$black6_set_name" "counter reject comment \"$remarks\"" "$NFTSET_BLACK6_STATIC" 2>/dev/null
+							[ "${use_proxy_list}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto tcp ${_ipt_source} $(factor $tcp_proxy_drop_ports "tcp dport") ip6 daddr" "$black6_set_name" "counter reject comment \"$remarks\"" "$_acl_black6_static" 2>/dev/null
 							[ "${use_gfw_list}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp ${_ipt_source} $(factor $tcp_proxy_drop_ports "tcp dport") ip6 daddr @$gfw6_set_name counter reject comment \"$remarks\"" 2>/dev/null
 							[ "${chn_list}" != "0" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto tcp ${_ipt_source} $(factor $tcp_proxy_drop_ports "tcp dport") ip6 daddr" "$NFTSET_CHN6" "$(get_jump_nft ${chn_list} "counter reject") comment \"$remarks\"" 2>/dev/null
 							[ "${use_shunt_node}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto tcp ${_ipt_source} $(factor $tcp_proxy_drop_ports "tcp dport") ip6 daddr" "$shunt6_set_name" "counter reject comment \"$remarks\"" 2>/dev/null
 							[ "${tcp_proxy_mode}" != "disable" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp ${_ipt_source} $(factor $tcp_proxy_drop_ports "tcp dport") counter reject comment \"$remarks\"" 2>/dev/null
 						}
 						[ "${use_fakedns}" = "1" ] && nft "add rule $NFTABLE_NAME $nft_prerouting_chain ip protocol tcp ${_ipt_source} $(factor $tcp_proxy_drop_ports "tcp dport") ip daddr $FAKE_IP counter reject comment \"$remarks\""
-						[ "${use_proxy_list}" = "1" ] && nft_rule_dual "$nft_prerouting_chain" "ip protocol tcp ${_ipt_source} $(factor $tcp_proxy_drop_ports "tcp dport") ip daddr" "$black_set_name" "counter reject comment \"$remarks\"" "$NFTSET_BLACK_STATIC"
+						[ "${use_proxy_list}" = "1" ] && nft_rule_dual "$nft_prerouting_chain" "ip protocol tcp ${_ipt_source} $(factor $tcp_proxy_drop_ports "tcp dport") ip daddr" "$black_set_name" "counter reject comment \"$remarks\"" "$_acl_black_static"
 						[ "${use_gfw_list}" = "1" ] && nft "add rule $NFTABLE_NAME $nft_prerouting_chain ip protocol tcp ${_ipt_source} $(factor $tcp_proxy_drop_ports "tcp dport") ip daddr @$gfw_set_name counter reject comment \"$remarks\""
 						[ "${chn_list}" != "0" ] && nft_rule_dual "$nft_prerouting_chain" "ip protocol tcp ${_ipt_source} $(factor $tcp_proxy_drop_ports "tcp dport") ip daddr" "$NFTSET_CHN" "$(get_jump_nft ${chn_list} "counter reject") comment \"$remarks\""
 						[ "${use_shunt_node}" = "1" ] && nft_rule_dual "$nft_prerouting_chain" "ip protocol tcp ${_ipt_source} $(factor $tcp_proxy_drop_ports "tcp dport") ip daddr" "$shunt_set_name" "counter reject comment \"$remarks\""
@@ -526,17 +534,17 @@ load_acl() {
 						echolog "     - ${msg}屏蔽代理 TCP 端口[${tcp_proxy_drop_ports}]"
 					}
 
-					[ "$acl_core_drop" != "1" ] && [ "$udp_proxy_drop_ports" != "disable" ] && {
+					[ -n "$udp_port" ] && [ "$acl_core_drop" != "1" ] && [ "$udp_proxy_drop_ports" != "disable" ] && {
 						[ "$PROXY_IPV6" = "1" ] && [ "$_ipv4" != "1" ] && {
 							[ "${use_fakedns}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto udp ${_ipt_source} $(factor $udp_proxy_drop_ports "udp dport") ip6 daddr $FAKE_IP_6 counter reject comment \"$remarks\"" 2>/dev/null
-							[ "${use_proxy_list}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto udp ${_ipt_source} $(factor $udp_proxy_drop_ports "udp dport") ip6 daddr" "$black6_set_name" "counter reject comment \"$remarks\"" "$NFTSET_BLACK6_STATIC" 2>/dev/null
+							[ "${use_proxy_list}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto udp ${_ipt_source} $(factor $udp_proxy_drop_ports "udp dport") ip6 daddr" "$black6_set_name" "counter reject comment \"$remarks\"" "$_acl_black6_static" 2>/dev/null
 							[ "${use_gfw_list}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto udp ${_ipt_source} $(factor $udp_proxy_drop_ports "udp dport") ip6 daddr @$gfw6_set_name counter reject comment \"$remarks\"" 2>/dev/null
 							[ "${chn_list}" != "0" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto udp ${_ipt_source} $(factor $udp_proxy_drop_ports "udp dport") ip6 daddr" "$NFTSET_CHN6" "$(get_jump_nft ${chn_list} "counter reject") comment \"$remarks\"" 2>/dev/null
 							[ "${use_shunt_node}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto udp ${_ipt_source} $(factor $udp_proxy_drop_ports "udp dport") ip6 daddr" "$shunt6_set_name" "counter reject comment \"$remarks\"" 2>/dev/null
 							[ "${udp_proxy_mode}" != "disable" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto udp ${_ipt_source} $(factor $udp_proxy_drop_ports "udp dport") counter reject comment \"$remarks\"" 2>/dev/null
 						}
 						[ "${use_fakedns}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol udp ${_ipt_source} $(factor $udp_proxy_drop_ports "udp dport") ip daddr $FAKE_IP counter reject comment \"$remarks\"" 2>/dev/null
-						[ "${use_proxy_list}" = "1" ] && nft_rule_dual "PSW_MANGLE" "ip protocol udp ${_ipt_source} $(factor $udp_proxy_drop_ports "udp dport") ip daddr" "$black_set_name" "counter reject comment \"$remarks\"" "$NFTSET_BLACK_STATIC" 2>/dev/null
+						[ "${use_proxy_list}" = "1" ] && nft_rule_dual "PSW_MANGLE" "ip protocol udp ${_ipt_source} $(factor $udp_proxy_drop_ports "udp dport") ip daddr" "$black_set_name" "counter reject comment \"$remarks\"" "$_acl_black_static" 2>/dev/null
 						[ "${use_gfw_list}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol udp ${_ipt_source} $(factor $udp_proxy_drop_ports "udp dport") ip daddr @$gfw_set_name counter reject comment \"$remarks\"" 2>/dev/null
 						[ "${chn_list}" != "0" ] && nft_rule_dual "PSW_MANGLE" "ip protocol udp ${_ipt_source} $(factor $udp_proxy_drop_ports "udp dport") ip daddr" "$NFTSET_CHN" "$(get_jump_nft ${chn_list} "counter reject") comment \"$remarks\"" 2>/dev/null
 						[ "${use_shunt_node}" = "1" ] && nft_rule_dual "PSW_MANGLE" "ip protocol udp ${_ipt_source} $(factor $udp_proxy_drop_ports "udp dport") ip daddr" "$shunt_set_name" "counter reject comment \"$remarks\"" 2>/dev/null
@@ -558,21 +566,23 @@ load_acl() {
 							nft_j="$(REDIRECT $tcp_port)"
 						fi
 
+						local _acl_set_ports=$(resolve_set_tcp_ports "$tcp_redir_ports")
+						local _acl_all_ports=$(resolve_catchall_tcp_ports "$tcp_redir_ports" "$chn_list" "$use_gfw_list" "$tcp_proxy_mode" "$use_shunt_node")
 						[ "${use_fakedns}" = "1" ] && nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp ${_ipt_source} ip daddr $FAKE_IP ${nft_j} comment \"$remarks\""
-						[ "${use_proxy_list}" = "1" ] && nft_rule_dual "$nft_chain" "ip protocol tcp ${_ipt_source} $(factor $tcp_redir_ports "tcp dport") ip daddr" "$black_set_name" "${nft_j} comment \"$remarks\"" "$NFTSET_BLACK_STATIC"
-						[ "${use_gfw_list}" = "1" ] && nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp ${_ipt_source} $(factor $tcp_redir_ports "tcp dport") ip daddr @$gfw_set_name ${nft_j} comment \"$remarks\""
-						[ "${chn_list}" != "0" ] && nft_rule_dual "$nft_chain" "ip protocol tcp ${_ipt_source} $(factor $tcp_redir_ports "tcp dport") ip daddr" "$NFTSET_CHN" "$(get_jump_nft ${chn_list} "${nft_j}") comment \"$remarks\""
-						[ "${use_shunt_node}" = "1" ] && nft_rule_dual "$nft_chain" "ip protocol tcp ${_ipt_source} $(factor $tcp_redir_ports "tcp dport") ip daddr" "$shunt_set_name" "${nft_j} comment \"$remarks\""
-						[ "${tcp_proxy_mode}" != "disable" ] && nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp ${_ipt_source} $(factor $tcp_redir_ports "tcp dport") ${nft_j} comment \"$remarks\""
+						[ "${use_proxy_list}" = "1" ] && nft_rule_dual "$nft_chain" "ip protocol tcp ${_ipt_source} $(factor $_acl_set_ports "tcp dport") ip daddr" "$black_set_name" "${nft_j} comment \"$remarks\"" "$_acl_black_static"
+						[ "${use_gfw_list}" = "1" ] && nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp ${_ipt_source} $(factor $_acl_set_ports "tcp dport") ip daddr @$gfw_set_name ${nft_j} comment \"$remarks\""
+						[ "${chn_list}" != "0" ] && nft_rule_dual "$nft_chain" "ip protocol tcp ${_ipt_source} $(factor $_acl_set_ports "tcp dport") ip daddr" "$NFTSET_CHN" "$(get_jump_nft ${chn_list} "${nft_j}") comment \"$remarks\""
+						[ "${use_shunt_node}" = "1" ] && nft_rule_dual "$nft_chain" "ip protocol tcp ${_ipt_source} $(factor $_acl_set_ports "tcp dport") ip daddr" "$shunt_set_name" "${nft_j} comment \"$remarks\""
+						[ "${tcp_proxy_mode}" != "disable" ] && nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp ${_ipt_source} $(factor $_acl_all_ports "tcp dport") ${nft_j} comment \"$remarks\""
 						[ -n "${is_tproxy}" ] && nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp ${_ipt_source} $(REDIRECT $tcp_port TPROXY4) comment \"$remarks\""
 
 						[ "$PROXY_IPV6" = "1" ] && [ "$_ipv4" != "1" ] && {
 							[ "${use_fakedns}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp ${_ipt_source} ip6 daddr $FAKE_IP_6 counter jump PSW_RULE comment \"$remarks\""
-							[ "${use_proxy_list}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto tcp ${_ipt_source} $(factor $tcp_redir_ports "tcp dport") ip6 daddr" "$black6_set_name" "counter jump PSW_RULE comment \"$remarks\"" "$NFTSET_BLACK6_STATIC" 2>/dev/null
-							[ "${use_gfw_list}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp ${_ipt_source} $(factor $tcp_redir_ports "tcp dport") ip6 daddr @$gfw6_set_name counter jump PSW_RULE comment \"$remarks\"" 2>/dev/null
-							[ "${chn_list}" != "0" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto tcp ${_ipt_source} $(factor $tcp_redir_ports "tcp dport") ip6 daddr" "$NFTSET_CHN6" "$(get_jump_nft ${chn_list} "counter jump PSW_RULE") comment \"$remarks\"" 2>/dev/null
-							[ "${use_shunt_node}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto tcp ${_ipt_source} $(factor $tcp_redir_ports "tcp dport") ip6 daddr" "$shunt6_set_name" "counter jump PSW_RULE comment \"$remarks\"" 2>/dev/null
-							[ "${tcp_proxy_mode}" != "disable" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp ${_ipt_source} $(factor $tcp_redir_ports "tcp dport") counter jump PSW_RULE comment \"$remarks\"" 2>/dev/null
+							[ "${use_proxy_list}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto tcp ${_ipt_source} $(factor $_acl_set_ports "tcp dport") ip6 daddr" "$black6_set_name" "counter jump PSW_RULE comment \"$remarks\"" "$_acl_black6_static" 2>/dev/null
+							[ "${use_gfw_list}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp ${_ipt_source} $(factor $_acl_set_ports "tcp dport") ip6 daddr @$gfw6_set_name counter jump PSW_RULE comment \"$remarks\"" 2>/dev/null
+							[ "${chn_list}" != "0" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto tcp ${_ipt_source} $(factor $_acl_set_ports "tcp dport") ip6 daddr" "$NFTSET_CHN6" "$(get_jump_nft ${chn_list} "counter jump PSW_RULE") comment \"$remarks\"" 2>/dev/null
+							[ "${use_shunt_node}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto tcp ${_ipt_source} $(factor $_acl_set_ports "tcp dport") ip6 daddr" "$shunt6_set_name" "counter jump PSW_RULE comment \"$remarks\"" 2>/dev/null
+							[ "${tcp_proxy_mode}" != "disable" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp ${_ipt_source} $(factor $_acl_all_ports "tcp dport") counter jump PSW_RULE comment \"$remarks\"" 2>/dev/null
 							nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp ${_ipt_source} $(REDIRECT $tcp_port TPROXY6) comment \"$remarks\"" 2>/dev/null
 						}
 					else
@@ -590,7 +600,7 @@ load_acl() {
 						msg2="${msg2}(TPROXY:${udp_port})"
 
 						[ "${use_fakedns}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol udp ${_ipt_source} ip daddr $FAKE_IP counter jump PSW_RULE comment \"$remarks\""
-						[ "${use_proxy_list}" = "1" ] && nft_rule_dual "PSW_MANGLE" "ip protocol udp ${_ipt_source} $(factor $udp_redir_ports "udp dport") ip daddr" "$black_set_name" "counter jump PSW_RULE comment \"$remarks\"" "$NFTSET_BLACK_STATIC"
+						[ "${use_proxy_list}" = "1" ] && nft_rule_dual "PSW_MANGLE" "ip protocol udp ${_ipt_source} $(factor $udp_redir_ports "udp dport") ip daddr" "$black_set_name" "counter jump PSW_RULE comment \"$remarks\"" "$_acl_black_static"
 						[ "${use_gfw_list}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol udp ${_ipt_source} $(factor $udp_redir_ports "udp dport") ip daddr @$gfw_set_name counter jump PSW_RULE comment \"$remarks\""
 						[ "${chn_list}" != "0" ] && nft_rule_dual "PSW_MANGLE" "ip protocol udp ${_ipt_source} $(factor $udp_redir_ports "udp dport") ip daddr" "$NFTSET_CHN" "$(get_jump_nft ${chn_list} "counter jump PSW_RULE") comment \"$remarks\""
 						[ "${use_shunt_node}" = "1" ] && nft_rule_dual "PSW_MANGLE" "ip protocol udp ${_ipt_source} $(factor $udp_redir_ports "udp dport") ip daddr" "$shunt_set_name" "counter jump PSW_RULE comment \"$remarks\""
@@ -599,7 +609,7 @@ load_acl() {
 
 						[ "$PROXY_IPV6" = "1" ] && [ "$_ipv4" != "1" ] && {
 							[ "${use_fakedns}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto udp ${_ipt_source} ip6 daddr $FAKE_IP_6 counter jump PSW_RULE comment \"$remarks\""
-							[ "${use_proxy_list}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto udp ${_ipt_source} $(factor $udp_redir_ports "udp dport") ip6 daddr" "$black6_set_name" "counter jump PSW_RULE comment \"$remarks\"" "$NFTSET_BLACK6_STATIC" 2>/dev/null
+							[ "${use_proxy_list}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto udp ${_ipt_source} $(factor $udp_redir_ports "udp dport") ip6 daddr" "$black6_set_name" "counter jump PSW_RULE comment \"$remarks\"" "$_acl_black6_static" 2>/dev/null
 							[ "${use_gfw_list}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto udp ${_ipt_source} $(factor $udp_redir_ports "udp dport") ip6 daddr @$gfw6_set_name counter jump PSW_RULE comment \"$remarks\"" 2>/dev/null
 							[ "${chn_list}" != "0" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto udp ${_ipt_source} $(factor $udp_redir_ports "udp dport") ip6 daddr" "$NFTSET_CHN6" "$(get_jump_nft ${chn_list} "counter jump PSW_RULE") comment \"$remarks\"" 2>/dev/null
 							[ "${use_shunt_node}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto udp ${_ipt_source} $(factor $udp_redir_ports "udp dport") ip6 daddr" "$shunt6_set_name" "counter jump PSW_RULE comment \"$remarks\"" 2>/dev/null
@@ -622,22 +632,27 @@ load_acl() {
 
 	[ "$ENABLED_DEFAULT_ACL" = 1 ] && [ "$CLIENT_PROXY" = 1 ] && {
 		msg="【默认】，"
-		[ "$TCP_NO_REDIR_PORTS" != "disable" ] && {
-			nft "add rule $NFTABLE_NAME $nft_prerouting_chain ip protocol tcp $(factor $TCP_NO_REDIR_PORTS "tcp dport") counter return comment \"默认\""
-			nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp $(factor $TCP_NO_REDIR_PORTS "tcp dport") counter return comment \"默认\""
-			if ! has_1_65535 "$TCP_NO_REDIR_PORTS"; then
-				echolog "     - ${msg}不代理 TCP 端口[${TCP_NO_REDIR_PORTS}]"
+		local _cl_tcp_no_redir="$TCP_NO_REDIR_PORTS"
+		local _cl_udp_no_redir="$UDP_NO_REDIR_PORTS"
+		[ "$TCP_REDIR_PORTS" = "disable" ] && _cl_tcp_no_redir="1:65535"
+		[ "$UDP_REDIR_PORTS" = "disable" ] && _cl_udp_no_redir="1:65535"
+
+		[ "$_cl_tcp_no_redir" != "disable" ] && {
+			nft "add rule $NFTABLE_NAME $nft_prerouting_chain ip protocol tcp $(factor $_cl_tcp_no_redir "tcp dport") counter return comment \"默认\""
+			nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp $(factor $_cl_tcp_no_redir "tcp dport") counter return comment \"默认\""
+			if ! has_1_65535 "$_cl_tcp_no_redir"; then
+				echolog "     - ${msg}不代理 TCP 端口[${_cl_tcp_no_redir}]"
 			else
 				unset TCP_PROXY_MODE
 				echolog "     - ${msg}不代理所有 TCP 端口"
 			fi
 		}
 
-		[ "$UDP_NO_REDIR_PORTS" != "disable" ] && {
-			nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol udp $(factor $UDP_NO_REDIR_PORTS "udp dport") counter return comment \"默认\""
-			nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto udp $(factor $UDP_NO_REDIR_PORTS "udp dport") counter return comment \"默认\""
-			if ! has_1_65535 "$UDP_NO_REDIR_PORTS"; then
-				echolog "     - ${msg}不代理 UDP 端口[${UDP_NO_REDIR_PORTS}]"
+		[ "$_cl_udp_no_redir" != "disable" ] && {
+			nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol udp $(factor $_cl_udp_no_redir "udp dport") counter return comment \"默认\""
+			nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto udp $(factor $_cl_udp_no_redir "udp dport") counter return comment \"默认\""
+			if ! has_1_65535 "$_cl_udp_no_redir"; then
+				echolog "     - ${msg}不代理 UDP 端口[${_cl_udp_no_redir}]"
 			else
 				unset UDP_PROXY_MODE
 				echolog "     - ${msg}不代理所有 UDP 端口"
@@ -680,7 +695,7 @@ load_acl() {
 				[ "${USE_DIRECT_LIST}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "ip6 daddr" "$NFTSET_WHITE6" "counter return comment \"默认\""
 			}
 
-			[ "$GLOBAL_CORE_DROP_PORTS" != "1" ] && [ "$TCP_PROXY_DROP_PORTS" != "disable" ] && {
+			[ -n "${TCP_PROXY_MODE}" ] && [ "$GLOBAL_CORE_DROP_PORTS" != "1" ] && [ "$TCP_PROXY_DROP_PORTS" != "disable" ] && {
 				[ "$PROXY_IPV6" = "1" ] && {
 					[ "${USE_FAKEDNS}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp $(factor $TCP_PROXY_DROP_PORTS "tcp dport") ip6 daddr $FAKE_IP_6 counter reject comment \"默认\""
 					[ "${USE_PROXY_LIST}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto tcp $(factor $TCP_PROXY_DROP_PORTS "tcp dport") ip6 daddr" "$NFTSET_BLACK6" "counter reject comment \"默认\""
@@ -699,7 +714,7 @@ load_acl() {
 				echolog "     - ${msg}屏蔽代理 TCP 端口[${TCP_PROXY_DROP_PORTS}]"
 			}
 
-			[ "$GLOBAL_CORE_DROP_PORTS" != "1" ] && [ "$UDP_PROXY_DROP_PORTS" != "disable" ] && {
+			[ -n "${UDP_PROXY_MODE}" ] && [ "$GLOBAL_CORE_DROP_PORTS" != "1" ] && [ "$UDP_PROXY_DROP_PORTS" != "disable" ] && {
 				[ "$PROXY_IPV6" = "1" ] && {
 					[ "${USE_FAKEDNS}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto udp $(factor $UDP_PROXY_DROP_PORTS "udp dport") ip6 daddr $FAKE_IP_6 counter reject comment \"默认\""
 					[ "${USE_PROXY_LIST}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto udp $(factor $UDP_PROXY_DROP_PORTS "udp dport") ip6 daddr" "$NFTSET_BLACK6" "counter reject comment \"默认\""
@@ -736,22 +751,24 @@ load_acl() {
 					nft_j="$(REDIRECT $REDIR_PORT)"
 				fi
 
+				local _def_set_ports=$(resolve_set_tcp_ports "$TCP_REDIR_PORTS")
+				local _def_all_ports=$(resolve_catchall_tcp_ports "$TCP_REDIR_PORTS" "$CHN_LIST" "$USE_GFW_LIST" "$TCP_PROXY_MODE" "$USE_SHUNT_NODE")
 				[ "${USE_FAKEDNS}" = "1" ] && nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp ip daddr $FAKE_IP ${nft_j} comment \"默认\""
-				[ "${USE_PROXY_LIST}" = "1" ] && nft_rule_dual "$nft_chain" "ip protocol tcp $(factor $TCP_REDIR_PORTS "tcp dport") ip daddr" "$NFTSET_BLACK" "${nft_j} comment \"默认\""
-				[ "${USE_GFW_LIST}" = "1" ] && nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp $(factor $TCP_REDIR_PORTS "tcp dport") ip daddr @$NFTSET_GFW ${nft_j} comment \"默认\""
-				[ "${CHN_LIST}" != "0" ] && nft_rule_dual "$nft_chain" "ip protocol tcp $(factor $TCP_REDIR_PORTS "tcp dport") ip daddr" "$NFTSET_CHN" "$(get_jump_nft ${CHN_LIST} "${nft_j}") comment \"默认\""
-				[ "${USE_SHUNT_NODE}" = "1" ] && nft_rule_dual "$nft_chain" "ip protocol tcp $(factor $TCP_REDIR_PORTS "tcp dport") ip daddr" "$NFTSET_SHUNT" "${nft_j} comment \"默认\""
-				[ "${TCP_PROXY_MODE}" != "disable" ] && nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp $(factor $TCP_REDIR_PORTS "tcp dport") ${nft_j} comment \"默认\""
+				[ "${USE_PROXY_LIST}" = "1" ] && nft_rule_dual "$nft_chain" "ip protocol tcp $(factor $_def_set_ports "tcp dport") ip daddr" "$NFTSET_BLACK" "${nft_j} comment \"默认\""
+				[ "${USE_GFW_LIST}" = "1" ] && nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp $(factor $_def_set_ports "tcp dport") ip daddr @$NFTSET_GFW ${nft_j} comment \"默认\""
+				[ "${CHN_LIST}" != "0" ] && nft_rule_dual "$nft_chain" "ip protocol tcp $(factor $_def_set_ports "tcp dport") ip daddr" "$NFTSET_CHN" "$(get_jump_nft ${CHN_LIST} "${nft_j}") comment \"默认\""
+				[ "${USE_SHUNT_NODE}" = "1" ] && nft_rule_dual "$nft_chain" "ip protocol tcp $(factor $_def_set_ports "tcp dport") ip daddr" "$NFTSET_SHUNT" "${nft_j} comment \"默认\""
+				[ "${TCP_PROXY_MODE}" != "disable" ] && nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp $(factor $_def_all_ports "tcp dport") ${nft_j} comment \"默认\""
 				[ -n "${is_tproxy}" ] && nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp $(REDIRECT $REDIR_PORT TPROXY4) comment \"默认\""
 				nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp counter return comment \"默认\""
 
 				[ "$PROXY_IPV6" = "1" ] && {
 					[ "${USE_FAKEDNS}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp ip6 daddr $FAKE_IP_6 counter jump PSW_RULE comment \"默认\""
-					[ "${USE_PROXY_LIST}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto tcp $(factor $TCP_REDIR_PORTS "tcp dport") ip6 daddr" "$NFTSET_BLACK6" "counter jump PSW_RULE comment \"默认\""
-					[ "${USE_GFW_LIST}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp $(factor $TCP_REDIR_PORTS "tcp dport") ip6 daddr @$NFTSET_GFW6 counter jump PSW_RULE comment \"默认\""
-					[ "${CHN_LIST}" != "0" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto tcp $(factor $TCP_REDIR_PORTS "tcp dport") ip6 daddr" "$NFTSET_CHN6" "$(get_jump_nft ${CHN_LIST} "counter jump PSW_RULE") comment \"默认\""
-					[ "${USE_SHUNT_NODE}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto tcp $(factor $TCP_REDIR_PORTS "tcp dport") ip6 daddr" "$NFTSET_SHUNT6" "counter jump PSW_RULE comment \"默认\""
-					[ "${TCP_PROXY_MODE}" != "disable" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp $(factor $TCP_REDIR_PORTS "tcp dport") counter jump PSW_RULE comment \"默认\""
+					[ "${USE_PROXY_LIST}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto tcp $(factor $_def_set_ports "tcp dport") ip6 daddr" "$NFTSET_BLACK6" "counter jump PSW_RULE comment \"默认\""
+					[ "${USE_GFW_LIST}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp $(factor $_def_set_ports "tcp dport") ip6 daddr @$NFTSET_GFW6 counter jump PSW_RULE comment \"默认\""
+					[ "${CHN_LIST}" != "0" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto tcp $(factor $_def_set_ports "tcp dport") ip6 daddr" "$NFTSET_CHN6" "$(get_jump_nft ${CHN_LIST} "counter jump PSW_RULE") comment \"默认\""
+					[ "${USE_SHUNT_NODE}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "meta l4proto tcp $(factor $_def_set_ports "tcp dport") ip6 daddr" "$NFTSET_SHUNT6" "counter jump PSW_RULE comment \"默认\""
+					[ "${TCP_PROXY_MODE}" != "disable" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp $(factor $_def_all_ports "tcp dport") counter jump PSW_RULE comment \"默认\""
 					nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp $(REDIRECT $REDIR_PORT TPROXY6) comment \"默认\""
 					nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp counter return comment \"默认\""
 				}
@@ -1019,7 +1036,7 @@ add_firewall_rule() {
 	local USE_BLOCK_LIST_ALL=${USE_BLOCK_LIST}
 	USE_SHUNT_NODE=0
 
-	[ -n "$NODE" ] && [ "$(config_n_get $NODE protocol)" = "_shunt" ] && ! ([ "$(config_n_get $NODE shunt_mode)" = "simple" ] && [ "$(config_n_get $NODE simple_takeover 1)" = "1" ]) && USE_SHUNT_NODE=1
+	[ -n "$NODE" ] && [ "$(config_n_get $NODE protocol)" = "_shunt" ] && [ "$(config_n_get $NODE simple_takeover 1)" != "1" ] && USE_SHUNT_NODE=1
 
 	for acl_section in $(uci show ${CONFIG} | grep "=acl_rule" | cut -d '.' -sf 2 | cut -d '=' -sf 1); do
 		[ "$(config_n_get $acl_section enabled)" != "1" ] && continue
@@ -1030,16 +1047,19 @@ add_firewall_rule() {
 		}
 	done
 
+	local _nft_rh=0
+	is_returnhome_mode && _nft_rh=1
+
 	#直连列表
 	[ "$USE_DIRECT_LIST_ALL" = "1" ] && {
-		cat $USER_RULES_PATH/direct_ip | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_WHITE_STATIC
-		cat $USER_RULES_PATH/direct_ip | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_WHITE6_STATIC
+		filter_stock_user_ip_rules direct_ip "$_nft_rh" | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_WHITE_STATIC
+		filter_stock_user_ip_rules direct_ip "$_nft_rh" | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_WHITE6_STATIC
 	}
 
 	#代理列表
 	[ "$USE_PROXY_LIST_ALL" = "1" ] && {
-		cat $USER_RULES_PATH/proxy_ip | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_BLACK_STATIC
-		cat $USER_RULES_PATH/proxy_ip | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_BLACK6_STATIC
+		filter_stock_user_ip_rules proxy_ip "$_nft_rh" | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_BLACK_STATIC
+		filter_stock_user_ip_rules proxy_ip "$_nft_rh" | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_BLACK6_STATIC
 	}
 
 	#屏蔽列表
@@ -1050,39 +1070,25 @@ add_firewall_rule() {
 
 	#分流列表
 	[ "$USE_SHUNT_NODE" = "1" ] && {
-		local GEOIP_CODE=""
-		local shunt_group=$(echo "$(config_n_get $NODE shunt_group)" | tr 'A-Z' 'a-z')
-		[ "$shunt_group" = "default" ] && shunt_group=""
-		local shunt_id r_group r_target
-		if [ "$(config_n_get $NODE shunt_mode)" = "simple" ]; then
-			[ "$(config_n_get $NODE simple_takeover 1)" != "1" ] && {
-				local eff_def=$(lua -e "local api = require 'luci.passwall.api'; local s = require 'luci.passwall.util_simple_shunt'; print(s.get_effective_default_node(api.uci_get_c('$NODE')) or '_direct')" 2>/dev/null)
-				local spl_ids=$(uci show $CONFIG | grep "=simple_shunt_rule" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
-				for shunt_id in $spl_ids; do
-					[ "$(config_n_get ${shunt_id} enabled 1)" = "0" ] && continue
-					r_group=$(echo "$(config_n_get ${shunt_id} group)" | tr 'A-Z' 'a-z')
-					[ "$r_group" = "default" ] && r_group=""
-					[ "${shunt_group}" != "${r_group}" ] && continue
-					r_target=$(config_n_get ${shunt_id} node)
-					[ "$r_target" = "_default" ] && r_target="$eff_def"
-					[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
-					uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_SHUNT_STATIC
-					uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_SHUNT6_STATIC
-				done
-			}
-		else
-			local shunt_ids=$(uci show $CONFIG | grep "=shunt_rules" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
-			for shunt_id in $shunt_ids; do
-				r_group=$(echo "$(config_n_get ${shunt_id} group)" | tr 'A-Z' 'a-z')
-				[ "$r_group" = "default" ] && r_group=""
-				[ "${shunt_group}" != "${r_group}" ] && continue
-				r_target=$(config_n_get $NODE ${shunt_id})
-				[ "$r_target" = "_default" ] && r_target=$(config_n_get $NODE default_node _direct)
+		local shunt_id r_target r_inb
+		[ "$(config_n_get $NODE simple_takeover 1)" != "1" ] && {
+			local eff_def=$(lua -e "local api = require 'luci.passwall.api'; local s = require 'luci.passwall.util_simple_shunt'; print(s.get_effective_default_node(api.uci_get_c('$NODE')) or '_direct')" 2>/dev/null)
+			local spl_ids=$(uci show $CONFIG | grep "=simple_shunt_rule" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
+			for shunt_id in $spl_ids; do
+				[ "$(config_n_get ${shunt_id} enabled 1)" = "0" ] && continue
+				[ "$(config_n_get ${shunt_id} invert 0)" = "1" ] && continue
+				[ -n "$(uci -q get $CONFIG.$shunt_id.sources)" ] && continue
+				[ -n "$(config_n_get ${shunt_id} port)" ] && continue
+				[ -n "$(uci -q get $CONFIG.$shunt_id.protocol)" ] && continue
+				r_inb="$(uci -q get $CONFIG.$shunt_id.inbound)"
+				[ -n "$r_inb" ] && ! echo " $r_inb " | grep -q " tproxy " && continue
+				r_target=$(config_n_get ${shunt_id} node)
+				[ "$r_target" = "_default" ] && r_target="$eff_def"
 				[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
-				config_n_get $shunt_id ip_list | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_SHUNT_STATIC
-				config_n_get $shunt_id ip_list | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_SHUNT6_STATIC
+				uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_SHUNT_STATIC
+				uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_SHUNT6_STATIC
 			done
-		fi
+		}
 	}
 
 	get_local_ips ip4 | insert_nftset $NFTSET_LOCAL
@@ -1099,6 +1105,24 @@ add_firewall_rule() {
 
 		[ -n "$lan_ip" ] && echo $lan_ip | insert_nftset $NFTSET_LAN
 		[ -n "$lan_ip6" ] && echo $lan_ip6 | insert_nftset $NFTSET_LAN6
+	}
+
+	local _lan_proxy_v4=$(collect_explicit_private_proxy_cidrs ipv4 "$lan_ip" "$_nft_rh" "$USE_PROXY_LIST_ALL")
+	local _lan_proxy_v6=$(collect_explicit_private_proxy_cidrs ipv6 "$lan_ip6" "$_nft_rh" "$USE_PROXY_LIST_ALL")
+	local _has_lan_proxy_v4=0 _has_lan_proxy_v6=0
+	[ -n "$_lan_proxy_v4" ] && {
+		gen_nftset $NFTSET_LAN_PROXY ipv4_addr 0
+		nft "flush set $NFTABLE_NAME $NFTSET_LAN_PROXY" 2>/dev/null
+		printf '%s\n' "$_lan_proxy_v4" | insert_nftset $NFTSET_LAN_PROXY
+		_has_lan_proxy_v4=1
+		echolog "  - 检测到显式代理私有 IPv4 网段，已自动开启内网穿透放行：$(echo $_lan_proxy_v4)"
+	}
+	[ -n "$_lan_proxy_v6" ] && {
+		gen_nftset $NFTSET_LAN_PROXY6 ipv6_addr 0
+		nft "flush set $NFTABLE_NAME $NFTSET_LAN_PROXY6" 2>/dev/null
+		printf '%s\n' "$_lan_proxy_v6" | insert_nftset $NFTSET_LAN_PROXY6
+		_has_lan_proxy_v6=1
+		echolog "  - 检测到显式代理私有 IPv6 网段，已自动开启内网穿透放行：$(echo $_lan_proxy_v6)"
 	}
 
 	update_wan_sets "log"
@@ -1168,13 +1192,23 @@ add_firewall_rule() {
 	#ipv4 tproxy mode and udp
 	nft "add chain $NFTABLE_NAME PSW_MANGLE"
 	nft "flush chain $NFTABLE_NAME PSW_MANGLE"
-	nft "add rule $NFTABLE_NAME PSW_MANGLE ip daddr @$NFTSET_LAN counter return"
+	if [ "$_has_lan_proxy_v4" = "1" ]; then
+		nft "add rule $NFTABLE_NAME PSW_MANGLE ip daddr @$NFTSET_LOCAL counter return"
+		nft "add rule $NFTABLE_NAME PSW_MANGLE ip daddr @$NFTSET_LAN ip daddr != @$NFTSET_LAN_PROXY counter return"
+	else
+		nft "add rule $NFTABLE_NAME PSW_MANGLE ip daddr @$NFTSET_LAN counter return"
+	fi
 	nft "add rule $NFTABLE_NAME PSW_MANGLE ip daddr @$NFTSET_VPS counter return"
 	nft "add rule $NFTABLE_NAME PSW_MANGLE ct direction reply counter return"
 
 	nft "add chain $NFTABLE_NAME PSW_OUTPUT_MANGLE"
 	nft "flush chain $NFTABLE_NAME PSW_OUTPUT_MANGLE"
-	nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE ip daddr @$NFTSET_LAN counter return"
+	if [ "$_has_lan_proxy_v4" = "1" ]; then
+		nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE ip daddr @$NFTSET_LOCAL counter return"
+		nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE ip daddr @$NFTSET_LAN ip daddr != @$NFTSET_LAN_PROXY counter return"
+	else
+		nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE ip daddr @$NFTSET_LAN counter return"
+	fi
 	nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE ip daddr @$NFTSET_VPS counter return"
 	[ "${USE_BLOCK_LIST}" = "1" ] && nft_rule_dual "PSW_OUTPUT_MANGLE" "ip daddr" "$NFTSET_BLOCK" "counter reject"
 	[ "${USE_DIRECT_LIST}" = "1" ] && nft_rule_dual "PSW_OUTPUT_MANGLE" "ip daddr" "$NFTSET_WHITE" "counter return"
@@ -1190,13 +1224,23 @@ add_firewall_rule() {
 	[ -z "${is_tproxy}" ] && {
 		nft "add chain $NFTABLE_NAME PSW_NAT"
 		nft "flush chain $NFTABLE_NAME PSW_NAT"
+		if [ "$_has_lan_proxy_v4" = "1" ]; then
+		nft "add rule $NFTABLE_NAME PSW_NAT ip daddr @$NFTSET_LOCAL counter return"
+		nft "add rule $NFTABLE_NAME PSW_NAT ip daddr @$NFTSET_LAN ip daddr != @$NFTSET_LAN_PROXY counter return"
+	else
 		nft "add rule $NFTABLE_NAME PSW_NAT ip daddr @$NFTSET_LAN counter return"
+	fi
 		nft "add rule $NFTABLE_NAME PSW_NAT ip daddr @$NFTSET_VPS counter return"
 		nft "add rule $NFTABLE_NAME dstnat ip protocol tcp counter jump PSW_NAT"
 
 		nft "add chain $NFTABLE_NAME PSW_OUTPUT_NAT"
 		nft "flush chain $NFTABLE_NAME PSW_OUTPUT_NAT"
+		if [ "$_has_lan_proxy_v4" = "1" ]; then
+		nft "add rule $NFTABLE_NAME PSW_OUTPUT_NAT ip daddr @$NFTSET_LOCAL counter return"
+		nft "add rule $NFTABLE_NAME PSW_OUTPUT_NAT ip daddr @$NFTSET_LAN ip daddr != @$NFTSET_LAN_PROXY counter return"
+	else
 		nft "add rule $NFTABLE_NAME PSW_OUTPUT_NAT ip daddr @$NFTSET_LAN counter return"
+	fi
 		nft "add rule $NFTABLE_NAME PSW_OUTPUT_NAT ip daddr @$NFTSET_VPS counter return"
 		[ "${USE_BLOCK_LIST}" = "1" ] && nft_rule_dual "PSW_OUTPUT_NAT" "ip daddr" "$NFTSET_BLOCK" "counter reject"
 		[ "${USE_DIRECT_LIST}" = "1" ] && nft_rule_dual "PSW_OUTPUT_NAT" "ip daddr" "$NFTSET_WHITE" "counter return"
@@ -1213,13 +1257,23 @@ add_firewall_rule() {
 	#ipv6 tproxy mode and udp
 	nft "add chain $NFTABLE_NAME PSW_MANGLE_V6"
 	nft "flush chain $NFTABLE_NAME PSW_MANGLE_V6"
-	nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 ip6 daddr @$NFTSET_LAN6 counter return"
+	if [ "$_has_lan_proxy_v6" = "1" ]; then
+		nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 ip6 daddr @$NFTSET_LOCAL6 counter return"
+		nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 ip6 daddr @$NFTSET_LAN6 ip6 daddr != @$NFTSET_LAN_PROXY6 counter return"
+	else
+		nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 ip6 daddr @$NFTSET_LAN6 counter return"
+	fi
 	nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 ip6 daddr @$NFTSET_VPS6 counter return"
 	nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 ct direction reply counter return"
 
 	nft "add chain $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6"
 	nft "flush chain $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6"
-	nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 ip6 daddr @$NFTSET_LAN6 counter return"
+	if [ "$_has_lan_proxy_v6" = "1" ]; then
+		nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 ip6 daddr @$NFTSET_LOCAL6 counter return"
+		nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 ip6 daddr @$NFTSET_LAN6 ip6 daddr != @$NFTSET_LAN_PROXY6 counter return"
+	else
+		nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 ip6 daddr @$NFTSET_LAN6 counter return"
+	fi
 	nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 ip6 daddr @$NFTSET_VPS6 counter return"
 	[ "${USE_BLOCK_LIST}" = "1" ] && nft_rule_dual "PSW_OUTPUT_MANGLE_V6" "ip6 daddr" "$NFTSET_BLOCK6" "counter reject"
 	[ "${USE_DIRECT_LIST}" = "1" ] && nft_rule_dual "PSW_OUTPUT_MANGLE_V6" "ip6 daddr" "$NFTSET_WHITE6" "counter return"
@@ -1257,23 +1311,27 @@ add_firewall_rule() {
 
 	[ "$ENABLED_DEFAULT_ACL" = 1 ] && {
 		msg="【路由器本机】，"
+		local _lo_tcp_no_redir="$TCP_NO_REDIR_PORTS"
+		local _lo_udp_no_redir="$UDP_NO_REDIR_PORTS"
+		[ "$TCP_REDIR_PORTS" = "disable" ] && _lo_tcp_no_redir="1:65535"
+		[ "$UDP_REDIR_PORTS" = "disable" ] && _lo_udp_no_redir="1:65535"
 
-		[ "$TCP_NO_REDIR_PORTS" != "disable" ] && {
-			nft "add rule $NFTABLE_NAME $nft_output_chain ip protocol tcp $(factor $TCP_NO_REDIR_PORTS "tcp dport") counter return"
-			nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 meta l4proto tcp $(factor $TCP_NO_REDIR_PORTS "tcp dport") counter return"
-			if ! has_1_65535 "$TCP_NO_REDIR_PORTS"; then
-				echolog "  - ${msg}不代理 TCP 端口[${TCP_NO_REDIR_PORTS}]"
+		[ "$_lo_tcp_no_redir" != "disable" ] && {
+			nft "add rule $NFTABLE_NAME $nft_output_chain ip protocol tcp $(factor $_lo_tcp_no_redir "tcp dport") counter return"
+			nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 meta l4proto tcp $(factor $_lo_tcp_no_redir "tcp dport") counter return"
+			if ! has_1_65535 "$_lo_tcp_no_redir"; then
+				echolog "  - ${msg}不代理 TCP 端口[${_lo_tcp_no_redir}]"
 			else
 				unset LOCALHOST_TCP_PROXY_MODE
 				echolog "  - ${msg}不代理所有 TCP 端口"
 			fi
 		}
 
-		[ "$UDP_NO_REDIR_PORTS" != "disable" ] && {
-			nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE ip protocol udp $(factor $UDP_NO_REDIR_PORTS "udp dport") counter return"
-			nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 meta l4proto udp $(factor $UDP_NO_REDIR_PORTS "udp dport") counter return"
-			if ! has_1_65535 "$UDP_NO_REDIR_PORTS"; then
-				echolog "  - ${msg}不代理 UDP 端口[${UDP_NO_REDIR_PORTS}]"
+		[ "$_lo_udp_no_redir" != "disable" ] && {
+			nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE ip protocol udp $(factor $_lo_udp_no_redir "udp dport") counter return"
+			nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 meta l4proto udp $(factor $_lo_udp_no_redir "udp dport") counter return"
+			if ! has_1_65535 "$_lo_udp_no_redir"; then
+				echolog "  - ${msg}不代理 UDP 端口[${_lo_udp_no_redir}]"
 			else
 				unset LOCALHOST_UDP_PROXY_MODE
 				echolog "  - ${msg}不代理所有 UDP 端口"
@@ -1305,7 +1363,7 @@ add_firewall_rule() {
 		fi
 
 		[ -n "${LOCALHOST_TCP_PROXY_MODE}" ] || [ -n "${LOCALHOST_UDP_PROXY_MODE}" ] && {
-			[ "$GLOBAL_CORE_DROP_PORTS" != "1" ] && [ "$TCP_PROXY_DROP_PORTS" != "disable" ] && {
+			[ -n "${LOCALHOST_TCP_PROXY_MODE}" ] && [ "$GLOBAL_CORE_DROP_PORTS" != "1" ] && [ "$TCP_PROXY_DROP_PORTS" != "disable" ] && {
 				[ "$PROXY_IPV6" = "1" ] && {
 					[ "${USE_FAKEDNS}" = "1" ] && nft add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 meta l4proto tcp ip6 daddr $FAKE_IP_6 $(factor $TCP_PROXY_DROP_PORTS "tcp dport") counter reject
 					[ "${USE_PROXY_LIST}" = "1" ] && nft_rule_dual "PSW_OUTPUT_MANGLE_V6" "meta l4proto tcp ip6 daddr" "$NFTSET_BLACK6" "$(factor $TCP_PROXY_DROP_PORTS "tcp dport") counter reject"
@@ -1323,7 +1381,7 @@ add_firewall_rule() {
 				echolog "  - ${msg}屏蔽代理 TCP 端口[${TCP_PROXY_DROP_PORTS}]"
 			}
 
-			[ "$GLOBAL_CORE_DROP_PORTS" != "1" ] && [ "$UDP_PROXY_DROP_PORTS" != "disable" ] && {
+			[ -n "${LOCALHOST_UDP_PROXY_MODE}" ] && [ "$GLOBAL_CORE_DROP_PORTS" != "1" ] && [ "$UDP_PROXY_DROP_PORTS" != "disable" ] && {
 				[ "$PROXY_IPV6" = "1" ] && {
 					[ "${USE_FAKEDNS}" = "1" ] && nft add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 meta l4proto udp ip6 daddr $FAKE_IP_6 $(factor $UDP_PROXY_DROP_PORTS "udp dport") counter reject
 					[ "${USE_PROXY_LIST}" = "1" ] && nft_rule_dual "PSW_OUTPUT_MANGLE_V6" "meta l4proto udp ip6 daddr" "$NFTSET_BLACK6" "$(factor $UDP_PROXY_DROP_PORTS "udp dport") counter reject"
@@ -1380,13 +1438,15 @@ add_firewall_rule() {
 				nft_j="$(REDIRECT $REDIR_PORT)"
 			fi
 
+			local _lo_set_ports=$(resolve_set_tcp_ports "$TCP_REDIR_PORTS")
+			local _lo_all_ports=$(resolve_catchall_tcp_ports "$TCP_REDIR_PORTS" "$CHN_LIST" "$USE_GFW_LIST" "$LOCALHOST_TCP_PROXY_MODE" "$USE_SHUNT_NODE")
 			[ -n "${LOCALHOST_TCP_PROXY_MODE}" ] && {
 				[ "${USE_FAKEDNS}" = "1" ] && nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp ip daddr $FAKE_IP ${nft_j}"
-				[ "${USE_PROXY_LIST}" = "1" ] && nft_rule_dual "$nft_chain" "ip protocol tcp ip daddr" "$NFTSET_BLACK" "$(factor $TCP_REDIR_PORTS "tcp dport") ${nft_j}"
-				[ "${USE_GFW_LIST}" = "1" ] && nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp ip daddr @$NFTSET_GFW $(factor $TCP_REDIR_PORTS "tcp dport") ${nft_j}"
-				[ "${CHN_LIST}" != "0" ] && nft_rule_dual "$nft_chain" "ip protocol tcp ip daddr" "$NFTSET_CHN" "$(factor $TCP_REDIR_PORTS "tcp dport") $(get_jump_nft ${CHN_LIST} "${nft_j}")"
-				[ "${USE_SHUNT_NODE}" = "1" ] && nft_rule_dual "$nft_chain" "ip protocol tcp ip daddr" "$NFTSET_SHUNT" "$(factor $TCP_REDIR_PORTS "tcp dport") ${nft_j}"
-				[ "${LOCALHOST_TCP_PROXY_MODE}" != "disable" ] && nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp $(factor $TCP_REDIR_PORTS "tcp dport") ${nft_j}"
+				[ "${USE_PROXY_LIST}" = "1" ] && nft_rule_dual "$nft_chain" "ip protocol tcp ip daddr" "$NFTSET_BLACK" "$(factor $_lo_set_ports "tcp dport") ${nft_j}"
+				[ "${USE_GFW_LIST}" = "1" ] && nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp ip daddr @$NFTSET_GFW $(factor $_lo_set_ports "tcp dport") ${nft_j}"
+				[ "${CHN_LIST}" != "0" ] && nft_rule_dual "$nft_chain" "ip protocol tcp ip daddr" "$NFTSET_CHN" "$(factor $_lo_set_ports "tcp dport") $(get_jump_nft ${CHN_LIST} "${nft_j}")"
+				[ "${USE_SHUNT_NODE}" = "1" ] && nft_rule_dual "$nft_chain" "ip protocol tcp ip daddr" "$NFTSET_SHUNT" "$(factor $_lo_set_ports "tcp dport") ${nft_j}"
+				[ "${LOCALHOST_TCP_PROXY_MODE}" != "disable" ] && nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp $(factor $_lo_all_ports "tcp dport") ${nft_j}"
 				[ -n "${is_tproxy}" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol tcp iif lo $(REDIRECT $REDIR_PORT TPROXY4) comment \"本机\""
 			}
 			[ -n "${is_tproxy}" ] && nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol tcp iif lo counter return comment \"本机\""
@@ -1396,11 +1456,11 @@ add_firewall_rule() {
 			[ "$PROXY_IPV6" = "1" ] && {
 				[ -n "${LOCALHOST_TCP_PROXY_MODE}" ] && {
 					[ "${USE_FAKEDNS}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 meta l4proto tcp ip6 daddr $FAKE_IP_6 counter jump PSW_RULE"
-					[ "${USE_PROXY_LIST}" = "1" ] && nft_rule_dual "PSW_OUTPUT_MANGLE_V6" "meta l4proto tcp ip6 daddr" "$NFTSET_BLACK6" "$(factor $TCP_REDIR_PORTS "tcp dport") counter jump PSW_RULE"
-					[ "${USE_GFW_LIST}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 meta l4proto tcp ip6 daddr @$NFTSET_GFW6 $(factor $TCP_REDIR_PORTS "tcp dport") counter jump PSW_RULE"
-					[ "${CHN_LIST}" != "0" ] && nft_rule_dual "PSW_OUTPUT_MANGLE_V6" "meta l4proto tcp ip6 daddr" "$NFTSET_CHN6" "$(factor $TCP_REDIR_PORTS "tcp dport") $(get_jump_nft ${CHN_LIST} "counter jump PSW_RULE")"
-					[ "${USE_SHUNT_NODE}" = "1" ] && nft_rule_dual "PSW_OUTPUT_MANGLE_V6" "meta l4proto tcp ip6 daddr" "$NFTSET_SHUNT6" "$(factor $TCP_REDIR_PORTS "tcp dport") counter jump PSW_RULE"
-					[ "${LOCALHOST_TCP_PROXY_MODE}" != "disable" ] && nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 meta l4proto tcp $(factor $TCP_REDIR_PORTS "tcp dport") counter jump PSW_RULE"
+					[ "${USE_PROXY_LIST}" = "1" ] && nft_rule_dual "PSW_OUTPUT_MANGLE_V6" "meta l4proto tcp ip6 daddr" "$NFTSET_BLACK6" "$(factor $_lo_set_ports "tcp dport") counter jump PSW_RULE"
+					[ "${USE_GFW_LIST}" = "1" ] && nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 meta l4proto tcp ip6 daddr @$NFTSET_GFW6 $(factor $_lo_set_ports "tcp dport") counter jump PSW_RULE"
+					[ "${CHN_LIST}" != "0" ] && nft_rule_dual "PSW_OUTPUT_MANGLE_V6" "meta l4proto tcp ip6 daddr" "$NFTSET_CHN6" "$(factor $_lo_set_ports "tcp dport") $(get_jump_nft ${CHN_LIST} "counter jump PSW_RULE")"
+					[ "${USE_SHUNT_NODE}" = "1" ] && nft_rule_dual "PSW_OUTPUT_MANGLE_V6" "meta l4proto tcp ip6 daddr" "$NFTSET_SHUNT6" "$(factor $_lo_set_ports "tcp dport") counter jump PSW_RULE"
+					[ "${LOCALHOST_TCP_PROXY_MODE}" != "disable" ] && nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 meta l4proto tcp $(factor $_lo_all_ports "tcp dport") counter jump PSW_RULE"
 					nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp iif lo $(REDIRECT $REDIR_PORT TPROXY6) comment \"本机\""
 				}
 				nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp iif lo counter return comment \"本机\""
@@ -1493,7 +1553,7 @@ delete_nftables_batch() {
 
 	local sets="$NFTSET_LOCAL $NFTSET_LOCAL6"
 	sets="$sets $NFTSET_WAN $NFTSET_WAN6"
-	sets="$sets $NFTSET_LAN $NFTSET_LAN6"
+	sets="$sets $NFTSET_LAN $NFTSET_LAN6 $NFTSET_LAN_PROXY $NFTSET_LAN_PROXY6"
 	sets="$sets $NFTSET_VPS $NFTSET_VPS6"
 	#sets="$sets $NFTSET_SHUNT $NFTSET_SHUNT6"
 	sets="$sets $NFTSET_SHUNT_STATIC $NFTSET_SHUNT6_STATIC"

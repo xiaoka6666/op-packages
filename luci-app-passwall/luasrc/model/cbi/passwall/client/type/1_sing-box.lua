@@ -70,7 +70,6 @@ if version_ge_1_15_0 and singbox_tags:find("with_quic") then
 	o:value("masque", "MASQUE")
 end
 o:value("_urltest", translate("URLTest"))
-o:value("_shunt", translate("Shunt"))
 o:value("_iface", translate("Custom Interface"))
 
 local protocol_val = m:get(s.section, "protocol")
@@ -80,10 +79,9 @@ if formvalue_proto then
 end
 
 local load_urltest_options = protocol_val == "_urltest"
-local load_shunt_options = protocol_val == "_shunt"
 local load_iface_options = protocol_val == "_iface"
 local load_normal_options = true
-if load_urltest_options or load_shunt_options or load_iface_options then
+if load_urltest_options or load_iface_options then
 	load_normal_options = nil
 end
 
@@ -129,17 +127,6 @@ if load_urltest_options then -- [[ URLTest Start ]]
 	descrStr = descrStr .. "Example: <code>A && B || C && D</code> means (A AND B) OR (C AND D)."
 	o.description = translate(descrStr)
 
-	o = s:option(Value, "urltest_url", translate("Probe URL"))
-	o:depends({ protocol = "_urltest" })
-	o:value("https://cp.cloudflare.com/", "Cloudflare")
-	o:value("https://www.gstatic.com/generate_204", "Gstatic")
-	o:value("https://www.google.com/generate_204", "Google")
-	o:value("https://www.youtube.com/generate_204", "YouTube")
-	o:value("https://connect.rom.miui.com/generate_204", "MIUI (CN)")
-	o:value("https://connectivitycheck.platform.hicloud.com/generate_204", "HiCloud (CN)")
-	o:value("https://wifi.vivo.com.cn/generate_204", "VIVO (CN)")
-	o.default = "https://www.gstatic.com/generate_204"
-	o.description = translate("The URL used to detect the connection status.")
 
 	o = s:option(Value, "urltest_interval", translate("Test interval"))
 	o:depends({ protocol = "_urltest" })
@@ -941,7 +928,7 @@ end
 end
 -- [[ Normal single node End ]]
 
-if not load_shunt_options then
+if true then
 	o = s:option(ListValue, "chain_proxy", translate("Chain Proxy"))
 	o:value("", translate("Close(Not use)"))
 	if not (load_iface_options or load_urltest_options) then
@@ -986,14 +973,3 @@ if not load_shunt_options then
 end
 
 api.type_cbi_section(s1, s)
-
-if load_shunt_options then
-	local shunt_lua = loadfile("/usr/lib/lua/luci/model/cbi/passwall/client/include/shunt_options.lua")
-	setfenv(shunt_lua, getfenv(1))(m, s1, {
-		node = {
-			[".name"] = s.section,
-			type = type_name,
-		},
-		node_list = node_list,
-	})
-end

@@ -422,24 +422,10 @@ do
 	uci_foreach("nodes", function(node)
 		local node_id = node[".name"]
 		if node.protocol and node.protocol == '_shunt' then
-			local rules = {}
-			uci_foreach("shunt_rules", function(e)
-				if e[".name"] and e.remarks then
-					table.insert(rules, e)
-					table.insert(rules, {
-						[".name"] = e[".name"] .. "_proxy_tag",
-						remarks = e.remarks .. " 前置代理"
-					})
-				end
-			end)
-			table.insert(rules, {
-				[".name"] = "default_node",
-				remarks = "默认"
-			})
-			table.insert(rules, {
-				[".name"] = "default_proxy_tag",
-				remarks = "默认 前置代理"
-			})
+			local rules = {
+				{ [".name"] = "default_node", remarks = "默认" },
+				{ [".name"] = "default_proxy_tag", remarks = "默认 前置代理" },
+			}
 
 			if node.default_fallback_nodes then
 				local dfb_cur, dfb_new = {}, {}
@@ -460,7 +446,7 @@ do
 					end
 				end
 				CONFIG[#CONFIG + 1] = {
-					remarks = "分流默认后备节点[" .. node_id .. "]",
+					remarks = "简洁分流默认后备节点",
 					currentNodes = dfb_cur,
 					newNodes = dfb_new,
 					set = function(o, newNodes)
@@ -471,33 +457,37 @@ do
 
 			for k, e in pairs(rules) do
 				local _node_id = node[e[".name"]] or nil
-				if _node_id then
+				if _node_id and not _node_id:find("^_") then
 					local section = uci_get(_node_id) or {}
 					if section[".type"] == "nodes" then
+						local function do_del()
+							if e[".name"] == "default_node" then
+								local dfbs = uci:get_list(c_config, node_id, "default_fallback_nodes") or {}
+								if #dfbs > 0 then
+									local promoted = table.remove(dfbs, 1)
+									uci_set(node_id, "default_node", promoted)
+									uci_set(node_id, "default_fallback_nodes", dfbs)
+								else
+									uci_del(node_id, "default_node")
+								end
+							else
+								uci_del(node_id, e[".name"])
+							end
+						end
 						CONFIG[#CONFIG + 1] = {
 							log = false,
 							currentNode = section,
-							remarks = "分流" .. e.remarks .. "节点",
+							remarks = "简洁分流" .. e.remarks .. "节点",
 							set = function(o, server)
-								if not server then server = "" end
+								if not server or server == "" then
+									do_del()
+									return
+								end
 								uci_set(node_id, e[".name"], server)
 								o.newNodeId = server
 							end,
 							delete = function(o)
-								if e[".name"] == "default_node" then
-									local dfbs = uci:get_list(c_config, node_id, "default_fallback_nodes") or {}
-									if #dfbs > 0 then
-										local promoted = table.remove(dfbs, 1)
-										uci_set(node_id, "default_node", promoted)
-										uci_set(node_id, "default_fallback_nodes", dfbs)
-									elseif node.shunt_mode == "simple" then
-										uci_del(node_id, "default_node")
-									else
-										uci_set(node_id, "default_node", "_direct")
-									end
-								else
-									uci_del(node_id, e[".name"])
-								end
+								do_del()
 							end
 						}
 					end
@@ -658,8 +648,9 @@ do
 	end
 end
 
--- 取机场信息（剩余流量、到期时间）
+-- 取机场信息（剩余流量、到期时间）与上次拉取状态
 local subscribe_info = {}
+local subscribe_status = {}
 local function get_subscribe_info(cfgid, value)
 	if type(cfgid) ~= "string" or cfgid == "" or type(value) ~= "string" then
 		return
@@ -2053,7 +2044,7 @@ local function curl(url, file, ua, mode)
 	}
 
 	ua = (ua and ua ~= "") and ua or "passwall"
-	ua = (ua == "passwall") and ("passwall/" .. api.get_version():match("^([^-]+)") .. " v2rayN/9.99") or ua
+	ua = (ua == "passwall") and ("passwall/" .. ((api.get_version() or ""):match("^([^-]+)") or "unknown") .. " v2rayN/9.99") or ua
 	curl_args[#curl_args + 1] = '--user-agent "' .. ua .. '"'
 
 	local cookie_file = "/tmp/cookie_" .. api.gen_random_char(5)
@@ -2128,6 +2119,8 @@ local function truncate_nodes(group)
 	uci_foreach("subscribe_list", function(o)
 		if (not group) or (group:lower() == (o.remark or ""):lower()) then
 			uci_del(o['.name'], "md5")
+			uci_del(o['.name'], "last_update")
+			uci_del(o['.name'], "last_status")
 		end
 	end)
 	uci_save(true)
@@ -2247,13 +2240,21 @@ local function select_node(nodes, config, parentConfig)
 			end
 		end
 		if not parentConfig and not usedNodes then
-			-- 还不行 随便找一个
+			-- 还不行 优先挑选首个非信息提示类有效代理节点
 			if not server then
 				if #nodes_table > 0 then
-					if config.log == nil or config.log == true then
-						log('【' .. config.remarks .. '】' .. '无法找到最匹配的节点，当前已更换为：' .. nodes_table[1].remarks)
+					local pick_node = nil
+					for _, cand in ipairs(nodes_table) do
+						if not api.is_info_node_remark(cand.remarks or "") and not api.is_local_ip(cand.address or "") then
+							pick_node = cand
+							break
+						end
 					end
-					server = nodes_table[1][".name"]
+					pick_node = pick_node or nodes_table[1]
+					if config.log == nil or config.log == true then
+						log('【' .. config.remarks .. '】' .. '无法找到最匹配的节点，当前已更换为：' .. pick_node.remarks)
+					end
+					server = pick_node[".name"]
 				end
 			end
 		end
@@ -2270,7 +2271,11 @@ local function select_node(nodes, config, parentConfig)
 		end
 	else
 		if not parentConfig then
-			config.set(config, "")
+			if config.delete then
+				config.delete(config)
+			else
+				config.set(config, "")
+			end
 		end
 	end
 end
@@ -2574,6 +2579,9 @@ local execute = function()
 				end
 				if return_code ~= 0 then
 					fail_list[#fail_list + 1] = value
+					if cfgid and cfgid ~= "" then
+						subscribe_status[cfgid] = { last_update = tostring(os.time()), last_status = "fail" }
+					end
 					api.remove(tmp_file)
 				end
 			end
@@ -2640,6 +2648,9 @@ local execute = function()
 					-- 节点集合和最终生效的 DNS 都未变化时，跳过节点重写与服务重启。
 					if not manual_sub and new_md5 ~= "" and old_md5 == new_md5 then
 						sub_ok_cnt = sub_ok_cnt + 1
+						if cfgid and cfgid ~= "" then
+							subscribe_status[cfgid] = { last_update = tostring(os.time()), last_status = "unchanged" }
+						end
 						log_buffer = nil -- 无物理变动，直接丢弃暂存的丢弃与计数明细
 						log('订阅:【' .. remark .. '】没有变化，无需更新。')
 					else
@@ -2648,6 +2659,9 @@ local execute = function()
 						-- 暂存有效节点及其 MD5，完成节点更新后再一起写入配置。
 						if #parsed_nodes > 0 then
 							sub_ok_cnt = sub_ok_cnt + 1
+							if cfgid and cfgid ~= "" then
+								subscribe_status[cfgid] = { last_update = tostring(os.time()), last_status = "ok" }
+							end
 							nodeResult[#nodeResult + 1] = {
 								remark = remark,
 								list = parsed_nodes,
@@ -2656,14 +2670,23 @@ local execute = function()
 							}
 						else
 							sub_fail_cnt = sub_fail_cnt + 1
+							if cfgid and cfgid ~= "" then
+								subscribe_status[cfgid] = { last_update = tostring(os.time()), last_status = "fail" }
+							end
 						end
 					end
 				else
 					fail_list[#fail_list + 1] = value
+					if cfgid and cfgid ~= "" then
+						subscribe_status[cfgid] = { last_update = tostring(os.time()), last_status = "fail" }
+					end
 				end
 				if not url_is_local then
 					api.remove(tmp_file)
 				end
+			elseif cfgid and cfgid ~= "" and not subscribe_status[cfgid] then
+				fail_list[#fail_list + 1] = value
+				subscribe_status[cfgid] = { last_update = tostring(os.time()), last_status = "fail" }
 			end
 		end
 		if #fail_list > 0 then
@@ -2674,6 +2697,19 @@ local execute = function()
 		end
 		local nodes_changed = update_node(0)
 		local info_changed = update_subscribe_info()
+		local status_changed = false
+		for cid, st in pairs(subscribe_status) do
+			if cid ~= "" and uci_get(cid) then
+				if st.last_update and uci_get(cid, "last_update") ~= st.last_update then
+					uci_set(cid, "last_update", st.last_update)
+					status_changed = true
+				end
+				if st.last_status and uci_get(cid, "last_status") ~= st.last_status then
+					uci_set(cid, "last_status", st.last_status)
+					status_changed = true
+				end
+			end
+		end
 		-- 节点、引用关系和 MD5 必须在同一次提交中保存。
 		for _, result in ipairs(nodeResult) do
 			uci_set(result.sub_cfg[".name"], "md5", result.md5)
@@ -2699,7 +2735,7 @@ local execute = function()
 				log("一键导入：未获取到可用代理节点，请检查订阅地址或网络连接。")
 			end
 		end
-		if nodes_changed or next(info_changed) or quick_start_ready then
+		if nodes_changed or next(info_changed) or status_changed or quick_start_ready then
 			uci_save(true)
 			restart_required = nodes_changed or quick_start_ready
 			for _, value in ipairs(subscribe_list) do

@@ -46,13 +46,22 @@ local KNOWN_DOH_IPS = {
 	["dns.google"] = "8.8.8.8",
 	["dns64.dns.google"] = "8.8.8.8",
 	["dns.quad9.net"] = "9.9.9.9",
-	["doh.opendns.com"] = "208.67.222.222",
+	["doh.opendns.com"] = "146.112.41.2",
+	["dns.opendns.com"] = "208.67.222.222",
 	["dns.adguard-dns.com"] = "94.140.14.14",
 	["dns.adguard.com"] = "94.140.14.14",
+	["unfiltered.adguard-dns.com"] = "94.140.14.140",
+	["freedns.controld.com"] = "76.76.2.11",
+	["p0.freedns.controld.com"] = "76.76.2.11",
+	["p1.freedns.controld.com"] = "76.76.2.11",
+	["p2.freedns.controld.com"] = "76.76.2.11",
+	["p3.freedns.controld.com"] = "76.76.2.11",
+	["dns.mullvad.net"] = "194.242.2.2",
 	["dns.alidns.com"] = "223.5.5.5",
 	["doh.pub"] = "1.12.12.12",
 	["dot.pub"] = "1.12.12.12",
 	["doh.360.cn"] = "101.226.4.6",
+	["dot.360.cn"] = "101.226.4.6",
 }
 
 local function get_log_level(s)
@@ -1260,6 +1269,7 @@ function gen_config(var)
 	local redir_port = var["redir_port"]
 	local local_socks_address = var["local_socks_address"] or "0.0.0.0"
 	local local_socks_port = var["local_socks_port"]
+	local local_socks_mixed = var["local_socks_mixed"]
 	local local_socks_username = var["local_socks_username"]
 	local local_socks_password = var["local_socks_password"]
 	local local_http_address = var["local_http_address"] or "0.0.0.0"
@@ -1399,7 +1409,7 @@ function gen_config(var)
 
 		if local_socks_port then
 			local inbound = {
-				type = "socks",
+				type = (local_socks_mixed == "1") and "mixed" or "socks",
 				tag = "socks-in",
 				listen = local_socks_address,
 				listen_port = tonumber(local_socks_port),
@@ -1487,6 +1497,7 @@ function gen_config(var)
 				return nil
 			end
 			if section[".type"] == "socks" then
+				local use_auth = (section.enable_auth == "1" and section.username and section.username ~= "" and section.password and section.password ~= "")
 				return {
 					[".name"] = section[".name"],
 					remarks = "socks[%s]" % section.port,
@@ -1494,6 +1505,8 @@ function gen_config(var)
 					protocol = "socks",
 					address = "127.0.0.1",
 					port = section.port,
+					username = use_auth and section.username or nil,
+					password = use_auth and section.password or nil,
 					uot = section.uot or "1"
 				}
 			end
@@ -1550,7 +1563,7 @@ function gen_config(var)
 				type = "urltest",
 				tag = urltest_tag,
 				outbounds = valid_nodes,
-				url = _node.urltest_url or "https://www.gstatic.com/generate_204",
+				url = api.get_probe_url(),
 				interval = (api.format_go_time(_node.urltest_interval) ~= "0s") and api.format_go_time(_node.urltest_interval) or "3m",
 				tolerance = (_node.urltest_tolerance and tonumber(_node.urltest_tolerance) > 0) and tonumber(_node.urltest_tolerance) or 50,
 				idle_timeout = (api.format_go_time(_node.urltest_idle_timeout) ~= "0s") and api.format_go_time(_node.urltest_idle_timeout) or "30m",
@@ -1722,7 +1735,7 @@ function gen_config(var)
 
 		rules = {}
 
-		if node and node.protocol == "_shunt" and node.shunt_mode == "simple" then
+		if node and node.protocol == "_shunt" then
 			inner_fakedns = node.fakedns or "0"
 			local simple_util = require "luci.passwall.util_simple_shunt"
 			local spl_res = simple_util.build_singbox_simple({
@@ -1749,349 +1762,6 @@ function gen_config(var)
 			COMMON.has_remote_rs = spl_res.has_remote_rs
 			if spl_res.default_fakedns then
 				remote_dns_fake = true
-			end
-		elseif node and node.protocol == "_shunt" then
-			inner_fakedns = node.fakedns or "0"
-
-			local function gen_shunt_node(rule_name, _node_id)
-				if not rule_name then return nil, nil end
-				if not _node_id then _node_id = node[rule_name] end
-				if _node_id == "_direct" then
-					return "direct"
-				elseif _node_id == "_blackhole" then
-					return "block"
-				elseif _node_id == "_default" and rule_name ~= "default" then
-					return "default"
-				elseif _node_id then
-					local proxy_table = build_proxy_tls_opts(singbox_settings)
-					local preproxy_node_id = node[rule_name .. "_proxy_tag"]
-					if preproxy_node_id == _node_id then preproxy_node_id = nil end
-					if preproxy_node_id then
-						proxy_table.chain_proxy = "2"
-						proxy_table.to_node = _node_id
-						return gen_outbound_get_tag(flag, preproxy_node_id, rule_name, proxy_table)
-					else
-						return gen_outbound_get_tag(flag, _node_id, rule_name, proxy_table)
-					end
-				end
-				return nil
-			end
-
-			--default_node
-			local default_node_id = node.default_node or "_direct"
-			COMMON.default_outbound_tag = gen_shunt_node("default", default_node_id)
-
-			if inner_fakedns == "1" and node["default_fakedns"] == "1" then
-				remote_dns_fake = true
-			end
-
-			--shunt rule
-			local function foreach_shunt_rule(callback)
-				api.uci_foreach_c("shunt_rules", callback)
-
-				if use_gfw_list ~= "1" or chn_list ~= "0" then return end
-
-				-- GFW 模式下使用分流节点时添加特定规则
-				local function read_proxy_list(path)
-					if use_proxy_list ~= "1" then return "" end
-					local map, list = {}, {}
-					local f = io.open(path)
-					if f then
-						for line in f:lines() do
-							if line ~= "" and not line:find("#", 1, true) and not map[line] then
-								map[line] = 1
-								list[#list + 1] = line
-							end
-						end
-						f:close()
-					end
-					return table.concat(list, "\n")
-				end
-
-				local domain_list = read_proxy_list("/etc/passwall/rules/proxy_host")
-				local ip_list = read_proxy_list("/etc/passwall/rules/proxy_ip")
-
-				local gfw_rule = "geosite:gfw"
-				domain_list = (domain_list == "") and gfw_rule or domain_list .. "\n" .. gfw_rule
-
-				if domain_list ~= "" or ip_list ~= "" then
-					node["GFW_Mode_List"] = "_default"
-					callback({
-						[".name"] = "GFW_Mode_List",
-						remarks = "GFW_Mode_List",
-						domain_list = (domain_list ~= "") and domain_list or nil,
-						ip_list = (ip_list ~= "") and ip_list or nil,
-						group = node["shunt_group"]
-					})
-				end
-			end
-			foreach_shunt_rule(function(e)
-				if node["shunt_group"] ~= e.group then
-					return
-				end
-				local outboundTag = gen_shunt_node(e[".name"])
-				if outboundTag and e.remarks then
-					if outboundTag == "default" then
-						outboundTag = COMMON.default_outbound_tag
-					end
-					local protocols = nil
-					if e["protocol"] and e["protocol"] ~= "" then
-						protocols = {}
-						string.gsub(e["protocol"], '[^' .. " " .. ']+', function(w)
-							table.insert(protocols, w)
-						end)
-					end
-
-					local inboundTag = nil
-					if e["inbound"] and e["inbound"] ~= "" then
-						inboundTag = {}
-						if e["inbound"]:find("tproxy") then
-							if redir_port then
-								if tcp_proxy_way == "tproxy" then
-									table.insert(inboundTag, "tproxy")
-								else
-									table.insert(inboundTag, "redirect_tcp")
-									table.insert(inboundTag, "tproxy_udp")
-								end
-							end
-						end
-						if e["inbound"]:find("socks") then
-							if local_socks_port then
-								table.insert(inboundTag, "socks-in")
-							end
-						end
-					end
-
-					local rule = {
-						action = "route",
-						inbound = inboundTag,
-						outbound = outboundTag,
-						protocol = protocols
-					}
-
-					if outboundTag == "block" then
-						rule.action = "reject"
-						rule.outbound = nil
-					end
-
-					if e.network then
-						local network = {}
-						string.gsub(e.network, '[^' .. "," .. ']+', function(w)
-							table.insert(network, w)
-						end)
-						rule.network = network
-					end
-
-					local has_source = false
-					local mixed_ip_mac_or = nil
-					if e.source then
-						local source_ip_cidr = {}
-						local source_mac = {}
-						local is_private = false
-						local had_unsupported_mac = false
-						local raw_source = type(e.source) == "table" and table.concat(e.source, " ") or tostring(e.source)
-						string.gsub(raw_source, '[^' .. " " .. ']+', function(w)
-							w = api.trim(w)
-							if w == "" then return end
-							if w:find("geoip") == 1 then
-								local _geoip = w:sub(1 + #"geoip:")     --适配srs
-								if _geoip == "private" then
-									is_private = true
-								end
-							elseif api.datatypes.macaddr(w) then
-								if version_ge_1_14_0 then
-									table.insert(source_mac, w:lower())
-								else
-									had_unsupported_mac = true
-								end
-							else
-								table.insert(source_ip_cidr, w)
-							end
-						end)
-						if had_unsupported_mac and not is_private and #source_ip_cidr == 0 and #source_mac == 0 then
-							if run_in_global and not NO_RUN then
-								api.log(string.format("  - 当前 Sing-Box 版本低于 1.14.0，不支持按源 MAC 分流，已跳过规则【%s】", e.remarks))
-							end
-							return
-						end
-						local has_ip_src = is_private or (#source_ip_cidr > 0)
-						local has_mac_src = (#source_mac > 0)
-						has_source = has_ip_src or has_mac_src
-						if has_ip_src and has_mac_src then
-							local ip_part = {
-								source_ip_is_private = is_private and true or nil,
-								source_ip_cidr = #source_ip_cidr > 0 and source_ip_cidr or nil,
-							}
-							mixed_ip_mac_or = {
-								type = "logical",
-								mode = "or",
-								rules = { ip_part, { source_mac_address = source_mac } },
-							}
-						else
-							rule.source_ip_is_private = is_private and true or nil
-							rule.source_ip_cidr = #source_ip_cidr > 0 and source_ip_cidr or nil
-							rule.source_mac_address = has_mac_src and source_mac or nil
-						end
-					end
-
-					--[[
-					-- Too low usage rate, hidden
-					if e.sourcePort then
-						local source_port = {}
-						local source_port_range = {}
-						string.gsub(e.sourcePort, '[^' .. "," .. ']+', function(w)
-							if tonumber(w) and tonumber(w) >= 1 and tonumber(w) <= 65535 then
-								table.insert(source_port, tonumber(w))
-							else
-								table.insert(source_port_range, w)
-							end
-						end)
-						rule.source_port = #source_port > 0 and source_port or nil
-						rule.source_port_range = #source_port_range > 0 and source_port_range or nil
-					end
-					]]--
-
-					if e.port then
-						local port = {}
-						local port_range = {}
-						string.gsub(e.port, '[^' .. "," .. ']+', function(w)
-							if tonumber(w) and tonumber(w) >= 1 and tonumber(w) <= 65535 then
-								table.insert(port, tonumber(w))
-							else
-								table.insert(port_range, w)
-							end
-						end)
-						rule.port = #port > 0 and port or nil
-						rule.port_range = #port_range > 0 and port_range or nil
-					end
-
-					local rule_set = {}
-
-					if e.domain_list then
-						local domain_table = {
-							shunt_tag = e[".name"],
-							outboundTag = outboundTag,
-							domain = {},
-							domain_suffix = {},
-							domain_keyword = {},
-							domain_regex = {},
-							rule_set = {},
-							fakedns = nil,
-							invert = e.invert == "1" and true or nil
-						}
-						string.gsub(e.domain_list, '[^' .. "\r\n" .. ']+', function(w)
-							w = api.trim(w)
-							if w == "" or w:find("#") == 1 then return end
-							if w:find("geosite:") == 1 then
-								local _geosite = w:sub(1 + #"geosite:")  --适配srs
-								local t = geo_rule_set("geosite", _geosite)
-								if t then
-									add_rule_set(t)
-									table.insert(rule_set, t.tag)
-									table.insert(domain_table.rule_set, t.tag)
-								end
-							elseif w:find("regexp:") == 1 then
-								table.insert(domain_table.domain_regex, w:sub(1 + #"regexp:"))
-							elseif w:find("full:") == 1 then
-								table.insert(domain_table.domain, w:sub(1 + #"full:"))
-							elseif w:find("domain:") == 1 then
-								table.insert(domain_table.domain_suffix, w:sub(1 + #"domain:"))
-							elseif w:find("rule-set:", 1, true) == 1 or w:find("rs:") == 1 then
-								w = w:sub(w:find(":") + 1, #w)
-								local t = parse_rule_set(w, true)
-								if t then
-									add_rule_set(t)
-									table.insert(rule_set, t.tag)
-									table.insert(domain_table.rule_set, t.tag)
-								end
-							else
-								table.insert(domain_table.domain_keyword, w)
-							end
-						end)
-						rule.domain = #domain_table.domain > 0 and domain_table.domain or nil
-						rule.domain_suffix = #domain_table.domain_suffix > 0 and domain_table.domain_suffix or nil
-						rule.domain_keyword = #domain_table.domain_keyword > 0 and domain_table.domain_keyword or nil
-						rule.domain_regex = #domain_table.domain_regex > 0 and domain_table.domain_regex or nil
-						rule.rule_set = #domain_table.rule_set > 0 and domain_table.rule_set or nil
-						if not has_source and inner_fakedns == "1" and node[e[".name"] .. "_fakedns"] == "1" then
-							domain_table.fakedns = true
-						end
-
-						if outboundTag and (rule.domain or rule.domain_suffix or rule.domain_keyword or rule.domain_regex or rule.rule_set)
-							and not (has_source and (outboundTag == "direct" or outboundTag == "block")) then
-							table.insert(dns_domain_rules, api.clone(domain_table))
-						end
-					end
-
-					if e.ip_list then
-						local ip_cidr = {}
-						local is_private = false
-						string.gsub(e.ip_list, '[^' .. "\r\n" .. ']+', function(w)
-							w = api.trim(w)
-							if w == "" or w:find("#") == 1 then return end
-							if w:find("geoip:") == 1 then
-								local _geoip = w:sub(1 + #"geoip:")     --适配srs
-								if _geoip == "private" then
-									is_private = true
-								else
-									local t = geo_rule_set("geoip", _geoip)
-									if t then
-										add_rule_set(t)
-										table.insert(rule_set, t.tag)
-									end
-								end
-							elseif w:find("rule-set:", 1, true) == 1 or w:find("rs:") == 1 then
-								w = w:sub(w:find(":") + 1, #w)
-								local t = parse_rule_set(w, true)
-								if t then
-									add_rule_set(t)
-									table.insert(rule_set, t.tag)
-								end
-							else
-								table.insert(ip_cidr, w)
-							end
-						end)
-
-						rule.ip_is_private = is_private and true or nil
-						rule.ip_cidr = #ip_cidr > 0 and ip_cidr or nil
-					end
-
-					rule.rule_set = #rule_set > 0 and rule_set or nil --适配srs
-					local is_invert = (e.invert == "1") and true or nil
-					if mixed_ip_mac_or then
-						local r_action = rule.action
-						local r_outbound = rule.outbound
-						rule.action = nil
-						rule.outbound = nil
-						if next(rule) ~= nil then
-							rule = {
-								type = "logical",
-								mode = "and",
-								invert = is_invert,
-								action = r_action,
-								outbound = r_outbound,
-								rules = { mixed_ip_mac_or, rule },
-							}
-						else
-							mixed_ip_mac_or.invert = is_invert
-							mixed_ip_mac_or.action = r_action
-							mixed_ip_mac_or.outbound = r_outbound
-							rule = mixed_ip_mac_or
-						end
-					else
-						rule.invert = is_invert
-					end
-
-					table.insert(rules, rule)
-				end
-			end)
-
-			if use_gfw_list == "1" and chn_list == "0" then  -- GFW 模式下使用分流节点时添加兜底规则
-				table.insert(rules, {
-					action = "route",
-					port_range = { "0:65535" },
-					outbound = "direct"
-				})
 			end
 		else
 			COMMON.default_outbound_tag = gen_outbound_get_tag(flag, node or node_id, nil, build_proxy_tls_opts(singbox_settings))
@@ -2168,23 +1838,74 @@ function gen_config(var)
 				detour = default_outTag,
 			}
 
+			local function parse_dot_doq_spec(raw, fallback_port)
+				local s = api.trim(tostring(raw or "")):gsub("^tls://", ""):gsub("^quic://", ""):gsub("/.*$", "")
+				local main_part, bind_ip = s:match("^([^,]+),(.+)$")
+				if not main_part then main_part = s end
+				if bind_ip then bind_ip = api.trim(bind_ip):gsub("^%[", ""):gsub("%]$", "") end
+				local host, port_str
+				if main_part:sub(1, 1) == "[" then
+					host, port_str = main_part:match("^%[([^%]]+)%][:#]?(%d*)$")
+				else
+					local colon_cnt = select(2, main_part:gsub(":", ""))
+					if main_part:find("#") then
+						host, port_str = main_part:match("^([^#]+)#(%d+)$")
+					elseif colon_cnt == 1 then
+						host, port_str = main_part:match("^([^:]+):(%d+)$")
+					end
+				end
+				host = api.trim(host or main_part)
+				local pnum = tonumber(port_str) or tonumber(fallback_port) or 853
+				return host, pnum, (bind_ip and bind_ip ~= "" and bind_ip or nil)
+			end
+
+			local function bind_encrypted_dns_hostname(hostname, explicit_ip)
+				if not hostname or hostname == "" or api.is_ip(hostname) or not api.datatypes.hostname(hostname) then
+					return
+				end
+				local rip = explicit_ip or KNOWN_DOH_IPS[hostname:lower()]
+				if rip then
+					if not hosts_predefined then hosts_predefined = {} end
+					hosts_predefined[hostname] = rip
+					remote_server_domain_resolver = "hosts"
+				elseif default_outTag and default_outTag ~= "direct" and default_outTag ~= "block" and not api.is_local_ip(hostname) then
+					table.insert(dns.servers, {
+						tag = "remote_bootstrap",
+						type = "tcp",
+						server = api.is_returnhome_mode() and "223.5.5.5" or "1.1.1.1",
+						server_port = 53,
+						detour = default_outTag,
+					})
+					remote_server_domain_resolver = "remote_bootstrap"
+				else
+					GLOBAL.DNS_HOSTNAME[hostname] = true
+					remote_server_domain_resolver = "direct"
+				end
+			end
+
 			if remote_dns_udp_server then
-				local server_port = tonumber(remote_dns_udp_port) or 53
-				remote_server.type = "udp"
-				remote_server.server = remote_dns_udp_server
-				remote_server.server_port = server_port
 				if remote_dns_quic then
+					local q_host, q_port, q_ip = parse_dot_doq_spec(remote_dns_udp_server, tonumber(remote_dns_udp_port) or 853)
 					remote_server.type = "quic"
-					remote_server.server_port = tonumber(remote_dns_udp_port) or 853
+					remote_server.server = q_host
+					remote_server.server_port = q_port
+					bind_encrypted_dns_hostname(q_host, q_ip)
+				else
+					remote_server.type = "udp"
+					remote_server.server = remote_dns_udp_server
+					remote_server.server_port = tonumber(remote_dns_udp_port) or 53
 				end
 			elseif remote_dns_tcp_server then
-				local server_port = tonumber(remote_dns_tcp_port) or 53
-				remote_server.type = "tcp"
-				remote_server.server = remote_dns_tcp_server
-				remote_server.server_port = server_port
 				if remote_dns_tls then
+					local t_host, t_port, t_ip = parse_dot_doq_spec(remote_dns_tcp_server, tonumber(remote_dns_tcp_port) or 853)
 					remote_server.type = "tls"
-					remote_server.server_port = tonumber(remote_dns_tcp_port) or 853
+					remote_server.server = t_host
+					remote_server.server_port = t_port
+					bind_encrypted_dns_hostname(t_host, t_ip)
+				else
+					remote_server.type = "tcp"
+					remote_server.server = remote_dns_tcp_server
+					remote_server.server_port = tonumber(remote_dns_tcp_port) or 53
 				end
 			elseif remote_dns_doh then
 				local _a = api.parseDoH(remote_dns_doh)
@@ -2207,7 +1928,7 @@ function gen_config(var)
 							table.insert(dns.servers, {
 								tag = "remote_bootstrap",
 								type = "tcp",
-								server = "1.1.1.1",
+								server = api.is_returnhome_mode() and "223.5.5.5" or "1.1.1.1",
 								server_port = 53,
 								detour = default_outTag,
 							})
@@ -2281,10 +2002,11 @@ function gen_config(var)
 					local has_direct_boot_srv = false
 					local function ensure_direct_bootstrap_srv()
 						if has_direct_boot_srv then return end
-						local boot_raw = (bootstrap_dns_server and bootstrap_dns_server ~= "") and bootstrap_dns_server or "223.5.5.5"
+						local def_boot = api.is_returnhome_mode() and "1.1.1.1" or "223.5.5.5"
+						local boot_raw = (bootstrap_dns_server and bootstrap_dns_server ~= "") and bootstrap_dns_server or def_boot
 						local boot_addr, boot_port = boot_raw:match("^([^#]+)#(%d+)$")
 						if not boot_addr then boot_addr, boot_port = boot_raw, "53" end
-						if boot_addr:find("^127%.") or boot_addr == "::1" or boot_addr == "0.0.0.0" then boot_addr, boot_port = "223.5.5.5", "53" end
+						if boot_addr:find("^127%.") or boot_addr == "::1" or boot_addr == "0.0.0.0" then boot_addr, boot_port = def_boot, "53" end
 						table.insert(dns.servers, {
 							tag = "direct_bootstrap",
 							type = "udp",
@@ -2362,7 +2084,7 @@ function gen_config(var)
 				if node_id and redir_port then
 					local node = get_node_by_id(node_id)
 				if node and node.protocol == "_shunt" then
-					if COMMON.default_outbound_tag == "direct" or (node.shunt_mode ~= "simple" and (node.default_node or "_direct") == "_direct") then
+					if COMMON.default_outbound_tag == "direct" then
 						default_dns_flag = "direct"
 					end
 				end
@@ -2683,8 +2405,9 @@ function gen_config(var)
 
 	local http_clients
 	if outbounds then
-		local proxy_tag = COMMON.ruleset_download_tag or COMMON.default_outbound_tag
-		if not proxy_tag or proxy_tag == "block" or proxy_tag == "direct" then  -- 如默认节点是特殊节点，则选一个可用节点作为出口(urltest优先)
+		local force_direct_rs = (COMMON.ruleset_download_tag == "direct") or api.is_returnhome_mode()
+		local proxy_tag = force_direct_rs and "direct" or (COMMON.ruleset_download_tag or COMMON.default_outbound_tag)
+		if not force_direct_rs and (not proxy_tag or proxy_tag == "block" or proxy_tag == "direct") then  -- 如默认节点是特殊节点，则选一个可用节点作为出口(urltest优先)
 			local first_node
 			for _, v in ipairs(outbounds) do
 				if v.type == "urltest" or (not v["_flag_proxy_tag"] and v["_id"] and v.server and (v.server_port or v.server_ports)) then
@@ -2699,16 +2422,17 @@ function gen_config(var)
 				proxy_tag = first_node
 			end
 		end
-		local has_proxy_outbound = (proxy_tag ~= nil and proxy_tag ~= "" and proxy_tag ~= "direct" and proxy_tag ~= "block")
+		local has_proxy_outbound = (not force_direct_rs) and (proxy_tag ~= nil and proxy_tag ~= "" and proxy_tag ~= "direct" and proxy_tag ~= "block")
 		if not has_proxy_outbound then
 			proxy_tag = "direct"
 		end
 		if route.rule_set then
-			local gh_proxy = not has_proxy_outbound and (api.uci_get_c("@global_rules[0]", "gh_proxy_url") or "") or nil
-			local simple_util = not has_proxy_outbound and require("luci.passwall.util_simple_shunt") or nil
+			local is_rh_direct = api.is_returnhome_mode()
+			local gh_proxy = ""
+			local simple_util = (not has_proxy_outbound and not is_rh_direct) and require("luci.passwall.util_simple_shunt") or nil
 			for _, rs in ipairs(route.rule_set) do
 				if rs.type == "remote" then
-					if not has_proxy_outbound and rs.url and simple_util then
+					if not has_proxy_outbound and not is_rh_direct and rs.url and simple_util then
 						rs.url = simple_util.rewrite_direct_ruleset_url(rs.url, gh_proxy)
 					end
 					if version_ge_1_14_0 then
@@ -2823,6 +2547,7 @@ end
 function gen_proto_config(var)
 	local local_socks_address = var["local_socks_address"] or "0.0.0.0"
 	local local_socks_port = var["local_socks_port"]
+	local local_socks_mixed = var["local_socks_mixed"]
 	local local_socks_username = var["local_socks_username"]
 	local local_socks_password = var["local_socks_password"]
 	local local_http_address = var["local_http_address"] or "0.0.0.0"
@@ -2865,7 +2590,7 @@ function gen_proto_config(var)
 
 	if local_socks_address and local_socks_port then
 		local inbound = {
-			type = "socks",
+			type = (local_socks_mixed == "1") and "mixed" or "socks",
 			tag = "socks-in",
 			listen = local_socks_address,
 			listen_port = tonumber(local_socks_port),

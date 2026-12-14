@@ -8,14 +8,17 @@ local simple_json = self.simple_map_json or "{}"
 <script type="text/javascript">
 	//<![CDATA[
 	(function() {
+		const APP = "<%=appname%>";
+		const SID = "<%=sid%>";
 		const SIMPLE_NODES = <%=simple_json%>;
 		const NODE_CFG_BASE = '<%=api.url("node_config")%>';
 		const SOCKS_CFG_BASE = '<%=api.url("socks_config")%>';
 		const SIMPLE_BASE = '<%=api.url("simple_shunt")%>';
+		const FAILOVER_BASE = '<%=api.url("failover")%>';
 		const LOG_URL = '<%=api.url("log")%>?type=node';
 
 		function refreshGlobalNodeActions() {
-			const cbid = "cbid.<%=appname%>." + "<%=sid%>" + ".node";
+			const cbid = "cbid." + APP + "." + SID + ".node";
 			const mainEl = document.getElementById(cbid + ".main");
 			const hiddenSel = document.getElementById(cbid);
 			if (!mainEl || !hiddenSel) return;
@@ -30,8 +33,11 @@ local simple_json = self.simple_map_json or "{}"
 			let editUrl = NODE_CFG_BASE + "/" + encodeURIComponent(val);
 			let editText = "<%:Edit%>";
 			if (SIMPLE_NODES[val]) {
-				editUrl = SIMPLE_BASE + (val !== "simpleshunt" ? ("?node=" + encodeURIComponent(val)) : "");
+				editUrl = SIMPLE_BASE;
 				editText = "<%:Configure Shunt%>";
+			} else if (val === "socks_failover") {
+				editUrl = FAILOVER_BASE;
+				editText = "<%:Smart Optimal%>";
 			} else if (val.indexOf("socks_") === 0) {
 				editUrl = SOCKS_CFG_BASE + "/" + encodeURIComponent(val);
 			}
@@ -49,7 +55,7 @@ local simple_json = self.simple_map_json or "{}"
 		}
 
 		function bindWhenReady() {
-			const cbid = "cbid.<%=appname%>." + "<%=sid%>" + ".node";
+			const cbid = "cbid." + APP + "." + SID + ".node";
 			const hiddenSel = document.getElementById(cbid);
 			const mainEl = document.getElementById(cbid + ".main");
 			if (!hiddenSel || !mainEl) return false;

@@ -44,7 +44,6 @@ o:value("wireguard", translate("WireGuard"))
 o:value("hysteria2", translate("Hysteria2"))
 o:value("masque", "MASQUE")
 o:value("_balancing", translate("Balancing"))
-o:value("_shunt", translate("Shunt"))
 o:value("_iface", translate("Custom Interface"))
 local protocol_val = m:get(s.section, "protocol")
 local formvalue_proto = s.fields["protocol"]:formvalue(s.section)
@@ -53,10 +52,9 @@ if formvalue_proto then
 end
 
 local load_balancing_options = protocol_val == "_balancing"
-local load_shunt_options = protocol_val == "_shunt"
 local load_iface_options = protocol_val == "_iface"
 local load_normal_options = true
-if load_balancing_options or load_shunt_options or load_iface_options then
+if load_balancing_options or load_iface_options then
 	load_normal_options = nil
 end
 
@@ -193,21 +191,6 @@ if load_balancing_options then -- [[ Load balancing Start ]]
 		end
 	end
 
-	-- 探测地址
-	o = s:option(Flag, "useCustomProbeUrl", translate("Use Custom Probe URL"), translate("By default the built-in probe URL will be used, enable this option to use a custom probe URL."))
-	o:depends({ protocol = "_balancing" })
-
-	o = s:option(Value, "probeUrl", translate("Probe URL"))
-	o:depends({ useCustomProbeUrl = true })
-	o:value("https://cp.cloudflare.com/", "Cloudflare")
-	o:value("https://www.gstatic.com/generate_204", "Gstatic")
-	o:value("https://www.google.com/generate_204", "Google")
-	o:value("https://www.youtube.com/generate_204", "YouTube")
-	o:value("https://connect.rom.miui.com/generate_204", "MIUI (CN)")
-	o:value("https://connectivitycheck.platform.hicloud.com/generate_204", "HiCloud (CN)")
-	o:value("https://wifi.vivo.com.cn/generate_204", "VIVO (CN)")
-	o.default = "https://www.gstatic.com/generate_204"
-	o.description = translate("The URL used to detect the connection status.")
 
 	-- 探测间隔
 	o = s:option(Value, "probeInterval", translate("Probe Interval"))
@@ -766,8 +749,20 @@ o:depends({ protocol = "masque" })
 
 -- [[ Mux ]]--
 o = s:option(Flag, "mux", translate("Multiplex") .. " (Mux)")
-o:depends({ protocol = "vmess" })
-o:depends({ protocol = "vless" })
+if api.compare_versions(xray_version, ">", "26.11.9") then
+	o:depends({ protocol = "vmess" })
+	o:depends({ protocol = "vless" })
+else
+	o:depends({ protocol = "vmess" })
+	o:depends({ protocol = "vless", transport = "raw" })
+	o:depends({ protocol = "vless", transport = "ws" })
+	o:depends({ protocol = "vless", transport = "grpc" })
+	o:depends({ protocol = "vless", transport = "httpupgrade" })
+	o:depends({ protocol = "http" })
+	o:depends({ protocol = "socks" })
+	o:depends({ protocol = "shadowsocks" })
+	o:depends({ protocol = "trojan" })
+end
 
 o = s:option(Value, "mux_concurrency", translate("Mux concurrency"))
 o.default = api.compare_versions(xray_version, ">", "26.11.9") and 0 or -1
@@ -880,7 +875,7 @@ end
 end
 -- [[ Normal single node End ]]
 
-if not load_shunt_options then
+if true then
 	o = s:option(ListValue, "chain_proxy", translate("Chain Proxy"))
 	o:value("", translate("Close(Not use)"))
 	if not (load_iface_options or load_balancing_options) then
@@ -925,15 +920,3 @@ if not load_shunt_options then
 end
 
 api.type_cbi_section(s1, s)
-
-if load_shunt_options then
-	local current_node = m:get(arg[1]) or {}
-	local shunt_lua = loadfile("/usr/lib/lua/luci/model/cbi/passwall/client/include/shunt_options.lua")
-	setfenv(shunt_lua, getfenv(1))(m, s1, {
-		node = {
-			[".name"] = s.section,
-			type = type_name,
-		},
-		node_list = node_list,
-	})
-end
