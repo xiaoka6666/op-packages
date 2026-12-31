@@ -784,7 +784,7 @@
 
 	var KWALL_SETTINGS_CATALOG = [
 		{ cat: '概览与基础', title: '主开关与运行场景 (出国代理 / 回国模式)', desc: '总开关、运行模式预设与全局主节点切换', kw: 'main switch enabled outbound returnhome 主开关 出国 回国 运行场景 全局节点', path: '/settings', hl: 'enabled' },
-		{ cat: '概览与基础', title: '零重载实时切换台、定向清流与隐藏超时节点', desc: '毫秒级热切主节点、按调用链定向排空旧连接、隐藏超时节点、一键快切全局/分流/直连模式', kw: 'live switchboard hot switch drain old connections hide timeout degraded self heal sparkline route mode quick switch 实时切换 热切换 秒切 定向清流 重连旧连接 隐藏超时 零重载 亚健康', path: '/settings', hl: 'pw_ls_toggle_btn' },
+		{ cat: '概览与基础', title: '零重载实时切换台与隐藏超时节点', desc: '毫秒级热切主节点、按调用链自动定向排空旧连接、隐藏超时节点、一键快切全局/分流/直连模式', kw: 'live switchboard hot switch drain old connections hide timeout degraded self heal sparkline route mode quick switch 实时切换 热切换 秒切 定向清流 隐藏超时 零重载 亚健康', path: '/settings', hl: 'pw_ls_toggle_btn' },
 		{ cat: '节点与订阅', title: '单订阅协议过滤白名单与节点名称幂等前缀', desc: '按 VLESS / Hysteria2 / TUIC / AnyTLS 协议类型筛选订阅节点并自动冠以机场专属前缀', kw: 'subscription protocol filter whitelist blacklist remark prefix 订阅 协议过滤 白名单 黑名单 节点前缀 幂等前缀', path: '/node_list?tab=subscribe', hl: '' },
 		{ cat: '连接与诊断', title: '定时更新结构化执行台账与事件日志簿 (Logbook)', desc: '查看订阅与分流规则集定时更新起止耗时、304 状态、节点变更数及系统自愈台账', kw: 'cron ledger scheduled task execution history logbook 定时任务 执行台账 历史 耗时 304 订阅日志 规则更新台账', path: '/log?type=logbook', hl: '' },
 		{ cat: '概览与基础', title: '基础 DNS / 一键智能测速调优', desc: '直连 DNS、远程 DoH/DoH3 与自动测速择优（默认常驻展开）', kw: 'base dns auto tune doh doh3 基础dns 智能测速 自动调优 223.5.5.5 8.8.8.8 1.1.1.1', path: '/settings', hl: 'v2ray_dns_mode' },
@@ -810,6 +810,7 @@
 		{ cat: '透明转发', title: 'TCP/UDP 转发端口、不转发豁免与 DSCP/FWMark 标记', desc: '统一管理透明代理拦截端口、PT 下载豁免端口及 DSCP/fwmark 免代理标记', kw: 'redir ports no redir ports bypass dscp fwmark mwan3 转发端口 不转发端口 端口豁免 标记', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'tcp_redir_ports' },
 		{ cat: '核心与抗封锁', title: '本地 Socks5 / HTTP 混合代理监听', desc: '开启局域网显式代理端口 (Socks5 / HTTP Mixed Port)', kw: 'socks5 http mixed port 本地代理 混合端口 显式代理', path: '/other?tab=Socks', tab: 'Socks', hl: 'socks_enabled' },
 		{ cat: '核心与抗封锁', title: '抗 SNI 分片与伪装 (TLS Fragment / SNI Spoof)', desc: '切分 TLS ClientHello 握手报文对抗极端环境下的 SNI 嗅探阻断', kw: 'tls record tcp fragment sni spoof 抗封锁 分片 伪装 阻断', path: '/other?tab=core', tab: 'core', hl: '_tls_fragment_mode' },
+		{ cat: '核心与抗封锁', title: '全局 Cloudflare WARP 洁净出口 (防 Google 送中 / 验证码)', desc: '为代理出站套一层免配置 Cloudflare WARP 洁净落地出口，治愈 Google 送中、频繁验证码与机房 IP 封禁', kw: 'warp clean exit cloudflare 送中 验证码 洁净出口 洗白 落地', path: '/other?tab=core', tab: 'core', hl: '_warp_clean_exit' },
 		{ cat: '系统维护', title: '配置备份、快照回滚、WebDAV 云同步与开机延迟启动', desc: '本地备份恢复、WebDAV 云盘一键同步回滚、进程守护与开机延迟', kw: 'backup restore snapshot webdav cloud nas jianguoyun alist nextcloud reset start delay 备份 恢复 快照 云备份 云盘 坚果云 群晖 重置 开机延迟', path: '/other?tab=maintain', tab: 'maintain', hl: '_webdav_cloud_div' },
 		{ cat: '系统维护', title: '核心组件版本与 OpenWrt 软件包在线更新', desc: '查看 KWall / Sing-Box / ChinaDNS-NG 版本并通过 opkg / apk 检查与更新软件包', kw: 'app update pkg opkg apk sing-box chinadns-ng version 组件状态 核心版本 软件包更新 升级', path: '/other?tab=maintain', tab: 'maintain', hl: 'app_version' },
 		{ cat: '连接与诊断', title: '实时连接监控、直连域名嗅探与一键分流固定', desc: '查看当前局域网所有活跃连接、展开完整路由链路、过滤正则并一键改分流', kw: 'live connections sniff direct pin rule regex 实时连接 活跃连接 嗅探 一键分流 正则', path: '/log?type=conns', tab: 'conns', hl: 'pw_conn_filter_inp' },

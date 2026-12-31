@@ -352,6 +352,7 @@ o_banner.cfgvalue = function()
 						var btn = document.createElement(isInput ? "input" : "button");
 						btn.id = "pw_switch_simple_shunt_btn";
 						btn.className = "btn cbi-button cbi-button-apply";
+						btn.style.whiteSpace = "nowrap";
 						btn.type = "button";
 						btn.setAttribute("data-pw-extra-apply", "1");
 						if (isInput) {
@@ -1141,14 +1142,13 @@ o_banner.cfgvalue = function()
 			@media screen and (max-width: 560px) {
 				.pw-shunt-stage-grid { grid-template-columns: 1fr; }
 				.pw-spl-try-bar > select.cbi-input-select {
-					flex: 1 1 100%% !important;
-					width: 100%% !important;
+					flex: 1 1 calc(50%% - 6px) !important;
+					min-width: 120px !important;
 					max-width: 100%% !important;
 				}
-				.pw-spl-try-bar > input.cbi-input-text {
-					flex: 1 1 140px !important;
-					min-width: 0 !important;
-					max-width: 100%% !important;
+				.pw-spl-try-inp-grp {
+					flex: 1 1 100%% !important;
+					width: 100%% !important;
 				}
 			}
 		</style>
@@ -1189,12 +1189,14 @@ o_banner.cfgvalue = function()
 					<option value="udp:53">UDP:53 (DNS)</option>
 					<option value="udp:3478">UDP:3478 (STUN)</option>
 				</select>
-				<input id="pw_spl_try_inp" class="cbi-input-text" type="text" style="flex:1 1 230px;min-width:180px;max-width:390px;width:auto !important;margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 10px !important;font-size:12.5px;" placeholder="%s" onkeydown="if(event.key==='Enter'){event.preventDefault();window.pwRunShuntTry();}" />
-				<label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer;white-space:nowrap;opacity:0.88;" id="pw_spl_try_res_lbl">
-					<input type="checkbox" id="pw_spl_try_resolve" class="cbi-input-checkbox" style="margin:0;" onchange="if(document.getElementById('pw_spl_try_inp')?.value) window.pwRunShuntTry();" />
-					<span id="pw_spl_try_res_txt">DNS→IP</span>
-				</label>
-				<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 12px !important;font-size:12px;display:inline-flex;align-items:center;" onclick="window.pwRunShuntTry()">%s</button>
+				<div class="pw-spl-try-inp-grp" style="display:flex;align-items:center;gap:6px;flex:1 1 260px;min-width:0;">
+					<input id="pw_spl_try_inp" class="cbi-input-text" type="text" style="flex:1 1 160px;min-width:0;max-width:390px;width:auto !important;margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 10px !important;font-size:12.5px;box-sizing:border-box;" placeholder="%s" onkeydown="if(event.key==='Enter'){event.preventDefault();window.pwRunShuntTry();}" />
+					<label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer;white-space:nowrap;opacity:0.88;flex-shrink:0;" id="pw_spl_try_res_lbl">
+						<input type="checkbox" id="pw_spl_try_resolve" class="cbi-input-checkbox" style="margin:0;" onchange="if(document.getElementById('pw_spl_try_inp')?.value) window.pwRunShuntTry();" />
+						<span id="pw_spl_try_res_txt">DNS→IP</span>
+					</label>
+					<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;height:32px !important;min-height:32px !important;padding:0 12px !important;font-size:12px;border-radius:7px !important;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;flex-shrink:0;" onclick="window.pwRunShuntTry()">%s</button>
+				</div>
 				<span id="pw_spl_try_res" style="display:none;align-items:center;flex-wrap:wrap;gap:6px;"></span>
 			</div>
 			<div id="pw_spl_try_trace_box" style="display:none;flex-direction:column;gap:5px;margin-top:7px;padding-top:7px;border-top:1px dotted rgba(127,127,127,0.22);"></div>

@@ -689,6 +689,7 @@ local function live_switch_outbound()
 		if (scope == "global" and fo_target == "global") or (scope == "shunt_default" and fo_target == "shunt") then
 			local rem_changes = persist_uci_without_procd_reload()
 			pcall(api.sync_hot_reload_snapshot_target, scope, target, rule_id)
+			local prev_fo_node = api.trim(tostring(api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or prev_val or ""))
 			api.set_cache_var("socks_failover", target)
 			api.set_cache_var("FAILOVER_MAIN_NODE", target)
 			if scope == "global" and api.get_cache_var("ACL_GLOBAL_node") ~= "socks_failover" then
@@ -696,8 +697,9 @@ local function live_switch_outbound()
 			end
 			ensure_vps_firewall_bypass(target)
 			local cmd = string.format(
-				"( NO_REC_PROCESS=1 /usr/share/kwall/app.sh socks_node_switch flag=socks_failover new_node=%s manual=1 ) </dev/null >/dev/null 2>&1 &",
-				util.shellquote(target)
+				"( NO_REC_PROCESS=1 /usr/share/kwall/app.sh socks_node_switch flag=socks_failover new_node=%s prev_node=%s manual=1 ) </dev/null >/dev/null 2>&1 &",
+				util.shellquote(target),
+				util.shellquote(prev_fo_node)
 			)
 			luci.sys.call(cmd)
 			local lbl, is_sh = format_active_status_label()

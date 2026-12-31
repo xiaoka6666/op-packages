@@ -1000,7 +1000,7 @@ start_failover() {
 }
 
 socks_node_switch() {
-	local flag new_node manual outage
+	local flag new_node manual outage prev_node
 	eval_set_val "$@"
 	[ -n "$flag" ] && [ -n "$new_node" ] && {
 		if [ "$new_node" != "default" ] && [ "$(config_get_type "$new_node")" != "nodes" ] && [ "$(config_get_type "$new_node")" != "socks" ]; then
@@ -1017,7 +1017,7 @@ socks_node_switch() {
 				local api_port=$(get_cache_var "CLASH_API_PORT")
 				local api_secret=""
 				[ -r "${TMP_PATH}/clash_api.secret" ] && api_secret=$(cat "${TMP_PATH}/clash_api.secret" 2>/dev/null)
-				local prev_node=$(get_cache_var "socks_failover")
+				[ -z "$prev_node" ] && prev_node=$(get_cache_var "socks_failover")
 				if [ -n "$api_port" ] && [ "$(check_port_exists "$api_port" tcp)" != "0" ]; then
 					if [ "$(get_cache_var "NFT_READY")" = "1" ]; then
 						local _nhost=$(config_n_get "$new_node" address)
@@ -1061,7 +1061,7 @@ socks_node_switch() {
 					fi
 
 					if [ "$put_code" = "204" ] || [ "$put_code" = "200" ]; then
-						if [ "$outage" = "1" ] && [ -n "$prev_node" ] && [ "$prev_node" != "$new_node" ]; then
+						if { [ "$outage" = "1" ] || [ "$manual" = "1" ]; } && [ -n "$prev_node" ] && [ "$prev_node" != "$new_node" ]; then
 							KWL_API_PORT="$api_port" KWL_API_SEC="$api_secret" KWL_PREV_NODE="kwl-fo-$prev_node" lua -e '
 								local jsonc = require "luci.jsonc"
 								local util = require "luci.util"

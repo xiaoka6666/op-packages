@@ -17,6 +17,9 @@ local init_node_label = translate("Not Set")
 local init_ob_prefix, init_ob_name, init_ob_proto, init_ob_rtt = "", translate("Not Set"), "", nil
 local init_is_shunt = false
 local init_fo_enabled = map:get("@global[0]", "failover_enable") == "1"
+local init_warp_active = (map:get("@global[0]", "warp_clean_exit") == "1")
+	and api.is_singbox_extended()
+	and ((api.get_singbox_tags() or ""):find("with_wireguard", 1, true) ~= nil)
 local INIT_PROTO_LABELS = {
 	vless = "VLESS", vmess = "VMess", trojan = "Trojan",
 	shadowsocks = "SS", ss = "SS", hysteria2 = "Hysteria2", hy2 = "Hysteria2",
@@ -684,14 +687,23 @@ end
 		border: 1px solid color-mix(in srgb, var(--pw-accent, #3b82f6) 35%, transparent);
 		background: color-mix(in srgb, var(--pw-accent, #3b82f6) 5%, transparent);
 	}
-	.pw-quickstart-head,
-	.pw-ls-head {
+	.pw-quickstart-head {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
 		gap: 8px 12px;
 		margin-bottom: 8px;
+	}
+	.pw-ls-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px 12px;
+		padding-bottom: 9px;
+		margin-bottom: 10px;
+		border-bottom: 1px dashed var(--pw-sub-border, rgba(127, 127, 127, 0.22));
 	}
 	.pw-quickstart-title,
 	.pw-ls-title {
@@ -700,20 +712,53 @@ end
 		display: inline-flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 8px;
+		gap: 7px;
+		min-width: 0;
 	}
 	.pw-ls-toolbar {
-		display: inline-flex;
-		flex-wrap: wrap;
+		display: flex;
+		flex-wrap: nowrap;
 		align-items: center;
-		gap: 8px;
+		gap: 6px;
+		margin-left: auto;
 	}
-	.pw-ls-search {
-		width: min(260px, 100%) !important;
-		min-width: 140px !important;
+	input.cbi-input-text.pw-ls-search {
+		width: 215px !important;
+		min-width: 130px !important;
 		max-width: 100% !important;
+		height: 30px !important;
+		min-height: 30px !important;
+		padding: 0 10px !important;
 		margin: 0 !important;
-		font-size: 12.5px !important;
+		font-size: 12px !important;
+		line-height: 28px !important;
+		border-radius: 7px !important;
+		box-sizing: border-box !important;
+		flex: 0 1 215px;
+	}
+	.pw-ls-act-btn {
+		margin: 0 !important;
+		padding: 0 10px !important;
+		font-size: 12px !important;
+		line-height: 1 !important;
+		height: 30px !important;
+		min-height: 30px !important;
+		border-radius: 7px !important;
+		white-space: nowrap !important;
+		display: inline-flex !important;
+		align-items: center;
+		justify-content: center;
+		box-sizing: border-box;
+		flex-shrink: 0;
+	}
+	@media screen and (max-width: 680px) {
+		.pw-ls-toolbar {
+			width: 100%;
+		}
+		input.cbi-input-text.pw-ls-search {
+			width: auto !important;
+			flex: 1 1 140px;
+		}
 	}
 	.pw-ls-sec-lbl {
 		font-size: 12px;
@@ -1242,6 +1287,7 @@ end
 				-%></a></span>
 			</div>
 			<div class="pw-outbound-actions">
+				<a id="pw_warp_guard_badge" class="pw-pill pw-pill-green" href="<%=api.url('other')%>?tab=core&amp;kwl_hl=_warp_clean_exit" style="border:none;<%=init_warp_active and '' or 'display:none;'%>;" title="<%:WARP Exit Active%>">☁ <%:WARP Clean Exit%></a>
 				<a id="pw_fo_guard_badge" class="pw-pill pw-pill-blue" href="<%=api.url('failover')%>" style="border:none;<%=(init_fo_enabled and init_is_shunt) and '' or 'display:none;'%>;" title="<%:Smart Optimal%>"><%:Smart Optimal%></a>
 				<a id="pw_route_mode_badge" class="pw-mode-badge<%=init_is_rh and ' is-rh' or ''%>" href="javascript:void(0)" onclick="pwOpenRouteModeMenu(this, event);return false;" style="<%=init_mode_badge ~= '' and '' or 'display:none;'%>;" title="<%:Click to quick-switch routing mode (Rule Shunt / Global Proxy / GFW / Direct)%>"><%=xml.pcdata(init_mode_badge ~= '' and (init_mode_badge .. ' ▾') or '')%></a>
 				<button type="button" id="pw_liveswitch_toggle" class="pw-bare-btn pw-liveswitch-pill" onclick="pwToggleLiveSwitch()" title="<%:Zero-Reload Live Switchboard%>">⚡ <%:Live Switch%></button>
@@ -1251,17 +1297,15 @@ end
 		<div id="_pw_liveswitch_box" class="pw-liveswitch-drawer" style="display:none;">
 			<div class="pw-ls-head">
 				<div class="pw-ls-title">
-					<span>⚡ <%:Zero-Reload Live Switchboard%></span>
+					<span style="white-space:nowrap;">⚡ <%:Zero-Reload Live Switchboard%></span>
 					<span id="pw_ls_engine_badge" class="pw-pill pw-pill-slate" style="font-size:11px;font-weight:600;">...</span>
-					<button type="button" id="pw_ls_warp_btn" class="pw-bare-btn pw-pill pw-pill-slate" style="display:none;font-size:11px;font-weight:600;cursor:pointer;" onclick="window.pwToggleLiveSwitchWarp(this)" title="<%:Wrap outbound proxy traffic with a zero-config Cloudflare WARP clean exit to cure Google region redirects & IP captchas%>">☁ WARP <%:Off%></button>
-					<button type="button" id="pw_ls_drain_btn" class="pw-bare-btn pw-pill pw-pill-blue" style="font-size:11px;font-weight:600;cursor:pointer;" onclick="window.pwToggleLsDrainPref()" title="<%:When enabled, hot-switching a channel drains only old connections routed through that channel so HTTP/2, QUIC, and WebSocket pools switch immediately without affecting other channels%>">⚡ <%:Drain Old Conns%></button>
-					<button type="button" id="pw_ls_hidetmo_btn" class="pw-bare-btn pw-pill pw-pill-slate" style="font-size:11px;font-weight:600;cursor:pointer;" onclick="window.pwToggleLsHideTmoPref()" title="<%:Hide nodes whose recent probe timed out (untested and currently active nodes remain visible)%>">👁 <%:Hide Timeout%></button>
+					<button type="button" id="pw_ls_hidetmo_btn" class="pw-bare-btn pw-pill pw-pill-slate" style="font-size:11px;font-weight:600;cursor:pointer;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.26));" onclick="window.pwToggleLsHideTmoPref()" title="<%:Hide nodes whose recent probe timed out (untested and currently active nodes remain visible)%>">👁 <%:Hide Timeout%></button>
 					<span id="pw_ls_toast" class="pw-ls-toast" style="display:none;"></span>
 				</div>
 				<div class="pw-ls-toolbar">
 					<input id="pw_ls_filter" class="cbi-input-text pw-ls-search" type="text" placeholder="🔍 <%:Filter nodes or channels...%>" oninput="pwRenderLiveSwitch()" />
-					<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="pwLoadLiveSwitch(true)">↻ <%:Refresh%></button>
-					<a href="javascript:void(0)" style="font-size:12px;opacity:0.75;" onclick="pwToggleLiveSwitch()"><%:Hide%></a>
+					<button type="button" class="btn cbi-button cbi-button-neutral pw-ls-act-btn" onclick="pwLoadLiveSwitch(true)">↻ <%:Refresh%></button>
+					<button type="button" class="btn cbi-button cbi-button-neutral pw-ls-act-btn" onclick="pwToggleLiveSwitch()"><%:Hide%></button>
 				</div>
 			</div>
 			<div id="pw_ls_body" style="font-size:12.5px;">
@@ -2548,24 +2592,7 @@ end
 						badge.textContent = "<%:Service Paused (Saves Config)%>";
 					}
 				}
-				var warpBtn = document.getElementById("pw_ls_warp_btn");
-				if (warpBtn) {
-					if (lsData.warp_supported) {
-						warpBtn.style.display = "inline-flex";
-						warpBtn.className = "pw-bare-btn pw-pill " + (lsData.warp_clean_exit ? "pw-pill-green" : "pw-pill-slate");
-						warpBtn.textContent = lsData.warp_clean_exit ? "☁ WARP <%:Clean Exit%>: <%:On%>" : "☁ WARP <%:Clean Exit%>: <%:Off%>";
-					} else {
-						warpBtn.style.display = "none";
-					}
-				}
-
-				var drainOn = (window.pwReadLsDrainPref ? window.pwReadLsDrainPref() : true);
 				var hideTmoOn = (window.pwReadLsHideTmoPref ? window.pwReadLsHideTmoPref() : false);
-				var drainBtn = document.getElementById("pw_ls_drain_btn");
-				if (drainBtn) {
-					drainBtn.className = "pw-bare-btn pw-pill " + (drainOn ? "pw-pill-blue" : "pw-pill-slate");
-					drainBtn.textContent = drainOn ? "⚡ <%:Drain Old Conns%>: <%:On%>" : "⚡ <%:Drain Old Conns%>: <%:Off%>";
-				}
 				var kw = (document.getElementById("pw_ls_filter")?.value || "").trim().toLowerCase();
 				var activeTargetPre = lsData.is_shunt ? (lsData.shunt_default_node || "") : (lsData.run_node || lsData.global_node || "");
 				var pinnedRuleTargets = {};
@@ -2605,19 +2632,16 @@ end
 				var activeTarget = lsData.is_shunt ? (lsData.shunt_default_node || "") : (lsData.run_node || lsData.global_node || "");
 				var nodeScope = lsData.is_shunt ? "shunt_default" : "global";
 
-				html += '<div class="pw-ls-sec-lbl">';
+				var hasSubSections = !!(lsData.is_shunt || (Array.isArray(lsData.urltest_groups) && lsData.urltest_groups.length > 0));
 				if (lsData.is_shunt) {
-					html += '<span><%:Simple Shunt%> · <%:Default Outbound%></span>';
-					html += '<span style="display:inline-flex;gap:8px;font-weight:500;">'
+					html += '<div class="pw-ls-sec-lbl" style="margin-top:0;">'
+						+ '<span><%:Simple Shunt%> · <%:Default Outbound%></span>'
+						+ '<span style="display:inline-flex;gap:8px;font-weight:500;">'
 						+ '<a href="' + escHtml(SIMPLE_SHUNT_BASE) + '" style="text-decoration:underline;"><%:Open Simple Shunt%> →</a>'
-						+ '</span>';
-				} else {
-					html += '<span><%:Global Active Node%></span>';
-					if (lsData.shunt_id) {
-						html += '<button type="button" class="pw-bare-btn pw-pill pw-pill-blue" style="cursor:pointer;" data-nid="' + escHtml(lsData.shunt_id) + '" onclick="pwApplyLiveSwitch(\'global\', this.getAttribute(\'data-nid\'), \'\')">⚡ <%:Switch to Simple Shunt%></button>';
-					}
+						+ '</span></div>';
+				} else if (hasSubSections) {
+					html += '<div class="pw-ls-sec-lbl" style="margin-top:0;"><span><%:Global Active Node%></span></div>';
 				}
-				html += '</div>';
 
 				var matchedNodes = nodes.filter(function(n) {
 					if (!kw) return true;
@@ -2752,27 +2776,6 @@ end
 				body.innerHTML = html;
 			};
 
-			window.pwToggleLiveSwitchWarp = function(btn) {
-				if (!lsData || (btn && btn.disabled)) return;
-				if (btn) btn.disabled = true;
-				var nextOn = !lsData.warp_clean_exit;
-				var fd = new FormData();
-				fd.append("scope", "global");
-				fd.append("enable", nextOn ? "1" : "0");
-				fetch('<%=api.url("toggle_warp_clean_exit")%>', { method: "POST", body: fd })
-					.then(function(r) { return r.json(); })
-					.then(function(res) {
-						if (btn) btn.disabled = false;
-						if (res && res.ok) {
-							lsData.warp_clean_exit = !!res.warp_active;
-							window.pwRenderLiveSwitch();
-							var baseM = res.warp_active ? "<%:Enabled Global WARP Clean Exit%>" : "<%:Disabled Global WARP Clean Exit%>";
-							if (window.pwToast) window.pwToast(window.pwFormatReloadTierMsg ? window.pwFormatReloadTierMsg(res.reload_tier || "core", baseM) : baseM, "ok");
-							setTimeout(function() { pwRefreshIp(true); }, 2000);
-						}
-					}).catch(function() { if (btn) btn.disabled = false; });
-			};
-
 			window.pwRenderUrltestInspectorBox = function(gid, res) {
 				var box = document.getElementById("pw_ug_insp_" + gid);
 				if (!box || !res || !res.ok) return;
@@ -2830,14 +2833,6 @@ end
 					});
 			};
 
-			window.pwReadLsDrainPref = function() {
-				try { return (window.localStorage && localStorage.getItem("kwl_ls_drain_old")) !== "0"; } catch (e) { return true; }
-			};
-			window.pwToggleLsDrainPref = function() {
-				var next = !window.pwReadLsDrainPref();
-				try { if (window.localStorage) localStorage.setItem("kwl_ls_drain_old", next ? "1" : "0"); } catch (e) {}
-				window.pwRenderLiveSwitch();
-			};
 			window.pwReadLsHideTmoPref = function() {
 				try { return (window.localStorage && localStorage.getItem("kwl_ls_hide_tmo")) === "1"; } catch (e) { return false; }
 			};
@@ -2853,7 +2848,6 @@ end
 				var fd = new FormData();
 				fd.append("scope", scope);
 				fd.append("target", target);
-				fd.append("drain", window.pwReadLsDrainPref() ? "1" : "0");
 				if (ruleId) fd.append("rule_id", ruleId);
 				fetch(LIVE_SWITCH_OUT_URL, { method: "POST", body: fd })
 					.then(function(r) { return r.json(); })
@@ -3460,6 +3454,10 @@ end
 					modeBadge.textContent = mTxt ? (mTxt + (data.is_returnhome ? "" : " ▾")) : "";
 					modeBadge.className = "pw-mode-badge" + (data.is_returnhome ? " is-rh" : "");
 					modeBadge.setAttribute("data-shunt", data.is_shunt ? "1" : "0");
+				}
+				var warpBadge = document.getElementById("pw_warp_guard_badge");
+				if (warpBadge) {
+					warpBadge.style.display = data.warp_clean_exit ? "inline-flex" : "none";
 				}
 				var foBadge = document.getElementById("pw_fo_guard_badge");
 				if (foBadge) {

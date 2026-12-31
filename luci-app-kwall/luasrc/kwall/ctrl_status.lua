@@ -1328,6 +1328,9 @@ local function index_status()
 	end
 	e.sub_quota_alerts = collect_sub_quota_alerts()
 	e.sub_quotas = collect_sub_quota_capsules()
+	e.warp_clean_exit = (uci_get("@global[0]", "warp_clean_exit") == "1")
+		and api.is_singbox_extended()
+		and ((api.get_singbox_tags() or ""):find("with_wireguard", 1, true) ~= nil)
 	e.override_bypassed = fs.access(api.TMP_PATH .. "/json_override_bypassed") or false
 	if e.service_running and api.evaluate_active_path_health then
 		e.path_health = api.evaluate_active_path_health()

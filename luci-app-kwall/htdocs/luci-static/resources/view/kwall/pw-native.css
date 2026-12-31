@@ -351,6 +351,11 @@ ul.cbi-tabmenu {
 	scrollbar-width: none;
 }
 
+.cbi-map ul.cbi-tabmenu:not(.pw-log-tabmenu),
+ul.cbi-tabmenu:not(.pw-log-tabmenu) {
+	flex-wrap: nowrap !important;
+}
+
 .cbi-map ul.cbi-tabmenu::-webkit-scrollbar,
 ul.cbi-tabmenu::-webkit-scrollbar {
 	display: none;
@@ -400,6 +405,30 @@ ul.cbi-tabmenu > li > a {
 		padding-left: 9px !important;
 		padding-right: 9px !important;
 		font-size: 12.5px !important;
+	}
+
+	/* Keep multi-button bottom action bars (.cbi-page-actions) from crushing long action labels into vertical stacks on mobile */
+	form[name="cbi"] .cbi-page-actions,
+	.cbi-page-actions {
+		display: flex;
+		flex-wrap: wrap !important;
+		justify-content: flex-end;
+		align-items: center;
+		gap: 6px !important;
+		max-width: 100%;
+		box-sizing: border-box;
+	}
+	form[name="cbi"] .cbi-page-actions .cbi-button,
+	.cbi-page-actions .cbi-button {
+		margin: 0 !important;
+		white-space: nowrap !important;
+		font-size: 12.5px;
+		padding-left: 10px;
+		padding-right: 10px;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		box-sizing: border-box;
 	}
 
 	/* Fallback .cbi-value vertical stacking ONLY for themes lacking modern viewport @media stacking (e.g. Bootstrap's max-device-width mobile.css), while keeping single-checkbox rows inline & centered */

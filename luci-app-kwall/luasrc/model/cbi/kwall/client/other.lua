@@ -1067,6 +1067,35 @@ if has_singbox then
 		return dom
 	end
 
+	if is_sb_ext and (api.get_singbox_tags() or ""):find("with_wireguard", 1, true) then
+		o = s:option(Flag, "_warp_clean_exit", translate("WARP Clean Exit"),
+			translate("Wrap outbound proxy traffic with a zero-config Cloudflare WARP clean exit to cure Google region redirects & IP captchas"))
+		o.default = "0"
+		o.rmempty = false
+		o.forcewrite = true
+		o.cfgvalue = function()
+			return (m:get("@global[0]", "warp_clean_exit") == "1") and "1" or "0"
+		end
+		o.write = function(self, section, value)
+			local on = (tostring(value or "0") == "1")
+			local prev = (m:get("@global[0]", "warp_clean_exit") == "1")
+			if on ~= prev then
+				self.map.changed = true
+			end
+			if on then
+				m:set("@global[0]", "warp_clean_exit", "1")
+			else
+				m:del("@global[0]", "warp_clean_exit")
+			end
+		end
+		o.remove = function(self)
+			if m:get("@global[0]", "warp_clean_exit") == "1" then
+				self.map.changed = true
+			end
+			m:del("@global[0]", "warp_clean_exit")
+		end
+	end
+
 	o = s:option(Flag, "custom_override_enable", translate("Sing-Box Advanced JSON Merge-Patch Override"),
 		translate("Apply an RFC 7396 JSON Merge-Patch onto the generated Sing-Box config while automatically protecting TPROXY/TUN inbounds, direct/block routing marks, and Clash API bindings. Automatically bypassed if sing-box check fails."))
 	o.default = "0"

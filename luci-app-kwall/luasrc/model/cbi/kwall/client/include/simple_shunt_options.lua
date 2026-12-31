@@ -382,15 +382,15 @@ if not is_returnhome and not simple_util.has_gaming_split_presets() then
 	local cancel_lbl_js = api.jsonc.stringify(translate("Cancel")) or '""'
 	local ok_lbl_js = api.jsonc.stringify(translate("Add Preset")) or '""'
 	desc_html = desc_html .. string.format(
-		[[&nbsp;&nbsp;<input class="btn cbi-button cbi-button-action" type="button" value="%s" onclick='if(window.pwConfirmModal){window.pwConfirmModal({title:%s,message:%s,confirmText:%s,cancelText:%s,onConfirm:function(){location.href=%q;}});}else if(confirm(%s)){location.href=%q;}' />]],
-		pcdata(game_lbl),
+		[[&nbsp;&nbsp;<button class="btn cbi-button cbi-button-action" type="button" style="max-width:100%%;white-space:normal;height:auto;min-height:30px;padding:4px 11px;font-size:12px;line-height:1.35;text-align:left;" onclick='if(window.pwConfirmModal){window.pwConfirmModal({title:%s,message:%s,confirmText:%s,cancelText:%s,onConfirm:function(){location.href=%q;}});}else if(confirm(%s)){location.href=%q;}'>%s</button>]],
 		game_lbl_js,
 		game_msg_js,
 		ok_lbl_js,
 		cancel_lbl_js,
 		game_url,
 		game_msg_js,
-		game_url
+		game_url,
+		pcdata(game_lbl)
 	)
 end
 s2.description = desc_html
