@@ -227,6 +227,13 @@ html[data-pw-dark="1"] .pw-tp-wrap {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+.pw-tp-node.is-leaf .pw-tp-title {
+	white-space: normal;
+	overflow-wrap: anywhere;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+}
 .pw-tp-mono {
 	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 	font-size: 11px;
@@ -826,7 +833,7 @@ html[data-pw-dark="1"] .pw-tp-wrap {
 	document.addEventListener("DOMContentLoaded", function() {
 		setTimeout(function() { if (isTopoVisible()) window.pwTopoRefresh(true); }, 60);
 		var _pwTopoTimer = setInterval(function() {
-			if (isTopoVisible()) window.pwTopoRefresh(false);
+			if (!document.hidden && isTopoVisible()) window.pwTopoRefresh(false);
 		}, 5000);
 		window.addEventListener("pagehide", function() {
 			if (_pwTopoTimer) { clearInterval(_pwTopoTimer); _pwTopoTimer = null; }

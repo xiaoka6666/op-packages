@@ -1,6 +1,6 @@
 <%
 local api = self.map.api
-local simple_base = api.url("simple_shunt")
+local simple_base = api.url("simple_shunt") .. "?tab=rules"
 local fwd_url = api.url("other") .. "?tab=forwarding"
 local adv_dns_url = api.url("other") .. "?tab=adv"
 -%>
@@ -20,7 +20,7 @@ local adv_dns_url = api.url("other") .. "?tab=adv"
 		line-height: 1 !important;
 		border-radius: 7px !important;
 		text-decoration: none !important;
-		display: inline-flex !important;
+		display: inline-flex;
 		align-items: center;
 		justify-content: center;
 		box-sizing: border-box;

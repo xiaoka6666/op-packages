@@ -481,7 +481,7 @@ ul.cbi-tabmenu > li > a {
 }
 
 form[name="cbi"] {
-	padding-bottom: 14px;
+	padding-bottom: 58px;
 }
 
 /* Semantic status pills & badges (theme-adaptive light + dark) */
@@ -876,14 +876,6 @@ html[data-darkmode="true"] .pw-toast-link {
 	to { opacity: 1; transform: translateY(0); }
 }
 
-/* Inline two-tap confirm state on buttons */
-.btn.cbi-button.pw-inline-confirming,
-button.pw-inline-confirming {
-	background: #dc2626 !important;
-	border-color: #dc2626 !important;
-	color: #ffffff !important;
-	font-weight: 700 !important;
-}
 
 /* Viewport-Bottom Floating Batch Node Selection Bar */
 .pw-batch-float-bar {
@@ -1569,8 +1561,8 @@ input.cbi-input-text.pw-regex-invalid {
 	box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12) !important;
 	box-sizing: border-box !important;
 }
-.pw-qr-white-pad img,
-.pw-qr-white-pad canvas {
+.pw-qr-white-pad img:not([style*="display: none"]):not([style*="display:none"]),
+.pw-qr-white-pad canvas:not([style*="display: none"]):not([style*="display:none"]) {
 	display: block !important;
 	margin: 0 !important;
 }

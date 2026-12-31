@@ -68,9 +68,9 @@ end
 <% if need_sort then -%>
 <script src="<%=resource%>/view/<%=appname%>/Sortable.min.js?v=<%=pcdata(api.get_version())%>"></script>
 <% end -%>
-<script src="<%=resource%>/view/<%=appname%>/node_list_sort.js?v=<%=pcdata(api.get_version())%>.r109"></script>
+<script src="<%=resource%>/view/<%=appname%>/node_list_sort.js?v=<%=pcdata(api.get_version())%>.r113"></script>
 <script src="<%=resource%>/view/<%=appname%>/qrcode.min.js?v=<%=pcdata(api.get_version())%>"></script>
-<script src="<%=resource%>/view/<%=appname%>/link-share.js?v=<%=pcdata(api.get_version())%>.r109"></script>
+<script src="<%=resource%>/view/<%=appname%>/link-share.js?v=<%=pcdata(api.get_version())%>.r113"></script>
 
 <style>
 /* Scoped strictly to #node_list so other CBI tables stay untouched */
@@ -422,7 +422,7 @@ html[data-pw-dark="1"] .pw-lat-link.is-err {
 	font-size: 12px !important;
 	line-height: 1 !important;
 	border-radius: 7px !important;
-	display: inline-flex !important;
+	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	box-sizing: border-box;
@@ -652,7 +652,7 @@ tr.pw-row-hidden {
 	font-size: 12px !important;
 	line-height: 1 !important;
 	border-radius: 7px !important;
-	display: inline-flex !important;
+	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	flex-shrink: 0;
@@ -1185,7 +1185,24 @@ tr.pw-row-hidden {
 				break;
 			case "copy":
 				window.pwSaveNodeListReturnState && window.pwSaveNodeListReturnState(cbi_id);
-				window.location.href = '<%=api.url("copy_node")%>' + "?section=" + cbi_id;
+				fetch('<%=api.url("copy_node")%>', {
+					method: "POST",
+					body: new URLSearchParams({ section: cbi_id, ajax: "1" })
+				}).then(function(r) { return r.json(); }).then(function(res) {
+					if (res && res.ok && res.id) {
+						if (typeof window.pwBumpStateRev === "function") window.pwBumpStateRev();
+						if (window.pwToast) window.pwToast("<%:Node duplicated.%>", "ok");
+						if (typeof window.pwRefreshNodeListInPlace === "function") window.pwRefreshNodeListInPlace("default");
+						if (typeof window.pwLoadNodeOverview === "function") window.pwLoadNodeOverview(true);
+						if (typeof window.pwOpenNodeQuickDrawer === "function") {
+							setTimeout(function() { window.pwOpenNodeQuickDrawer(res.id); }, 220);
+						}
+					} else {
+						window.location.href = '<%=api.url("copy_node")%>' + "?section=" + cbi_id;
+					}
+				}).catch(function() {
+					window.location.href = '<%=api.url("copy_node")%>' + "?section=" + cbi_id;
+				});
 				break;
 			case "edit":
 				if (typeof window.pwOpenNodeQuickDrawer === "function") {
@@ -1362,13 +1379,35 @@ tr.pw-row-hidden {
 				return;
 			}
 			releaseBtn();
+			var affectedGroupEmpty = false;
 			ids.forEach(function(nid) {
 				var tr = document.getElementById("cbi-<%=appname%>-" + nid);
+				var secEl = tr && tr.closest ? tr.closest(".cbi-tabcontainer") : null;
 				if (tr) tr.remove();
 				if (window._pwNodeByIdMap) delete window._pwNodeByIdMap[nid];
+				if (secEl) {
+					var grpKey = (secEl.id || "").replace(/^cbi-<%=appname%>-nodes-/, "").replace(/_section$/, "");
+					var remRows = secEl.querySelectorAll("tr.cbi-section-table-row[id^='cbi-<%=appname%>-']").length;
+					var tabLi = grpKey ? document.querySelector('#node_list .cbi-tabmenu > li[group_name="' + grpKey.replace(/"/g, '\\"') + '"]') : null;
+					var bEl = tabLi ? tabLi.querySelector(".pw-nm-badge") : null;
+					if (bEl) bEl.textContent = String(remRows);
+					if (remRows === 0) affectedGroupEmpty = true;
+				}
 			});
+			var topNb = document.getElementById("pw_nm_node_badge");
+			if (topNb) {
+				var curTotal = parseInt(topNb.textContent, 10);
+				if (!isNaN(curTotal)) topNb.textContent = String(Math.max(0, curTotal - ids.length));
+			}
 			if (isBatch && window.pwSyncBatchFloatBar) window.pwSyncBatchFloatBar(0);
 			update_select_state();
+			if (window.pwNodeSort && typeof window.pwNodeSort.refreshAll === "function") {
+				window.pwNodeSort.refreshAll();
+			}
+			if (typeof window.pwBumpStateRev === "function") window.pwBumpStateRev();
+			if (affectedGroupEmpty && typeof window.pwRefreshNodeListInPlace === "function") {
+				window.pwRefreshNodeListInPlace();
+			}
 			if (window.pwToast) {
 				window.pwToast(isBatch ? ("<%:Deleted%> (" + ids.length + ")") : "<%:Node deleted.%>", "ok");
 			}
@@ -2978,7 +3017,20 @@ tr.pw-row-hidden {
 								}
 							});
 						} else {
-							window.location.href = (res.data && res.data.redirect) ? res.data.redirect : '<%=api.url("node_list")%>';
+							dom.innerHTML = '';
+							dom.classList.remove('is-open');
+							add_link_div.close();
+							if (typeof window.pwBumpStateRev === "function") window.pwBumpStateRev();
+							var impCnt = (res.data && typeof res.data.imported_count === "number") ? res.data.imported_count : 0;
+							if (window.pwToast) {
+								window.pwToast(impCnt > 0 ? ("<%:Imported%> " + impCnt) : "<%:Success%>", "ok");
+							}
+							if (typeof window.pwRefreshNodeListInPlace === "function") {
+								window.pwRefreshNodeListInPlace(group || undefined);
+								if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
+							} else {
+								window.location.href = (res.data && res.data.redirect) ? res.data.redirect : '<%=api.url("node_list")%>';
+							}
 						}
 					})
 					.catch(function() {
@@ -4056,7 +4108,7 @@ tr.pw-row-hidden {
 			if (normalCount === 0) {
 				emptyGuideHtml = '<div class="cbi-section-node pw-pad-node" style="padding-bottom:0;"><div class="alert-message notice pw-inline-alert">' +
 					'<div class="pw-alert-body"><b><%:No proxy nodes imported yet%></b>：<%:Click "Add the node via the link" above to paste a subscription URL, share links, or Clash YAML, or go to%> ' +
-					'<a href="<%=api.url("node_list")%>?tab=subscribe" onclick="if(window.pwSwitchNodeMgrTab){return window.pwSwitchNodeMgrTab(\'subscribe\');}" style="font-weight:600;text-decoration:underline;"><%:Node Subscribe%></a>.</div>' +
+					'<a href="<%=api.url("node_list")%>?tab=overview" onclick="if(window.pwSwitchNodeMgrTab){return window.pwSwitchNodeMgrTab(\'subscribe\');}" style="font-weight:600;text-decoration:underline;"><%:Node Subscribe%></a>.</div>' +
 					'</div></div>';
 			}
 

@@ -108,7 +108,7 @@ html[data-pw-dark="1"] .pw-fo-pill.is-error { color: #f87171; }
 	font-size: 12px !important;
 	line-height: 1 !important;
 	border-radius: 7px !important;
-	display: inline-flex !important;
+	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	box-sizing: border-box;
@@ -969,8 +969,20 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 	window.pwFoToggleLog = function() {
 		logOpen = !logOpen;
 		const drawer = document.getElementById("pw-fo-log-drawer");
-		drawer.style.display = logOpen ? "" : "none";
-		if (logOpen) window.pwFoLoadLog();
+		const btn = document.getElementById("pw-fo-btn-log");
+		if (drawer) drawer.style.display = logOpen ? "" : "none";
+		if (btn) {
+			btn.classList.toggle("cbi-button-action", logOpen);
+			btn.classList.toggle("cbi-button-neutral", !logOpen);
+		}
+		if (logOpen) {
+			window.pwFoLoadLog();
+			if (drawer && typeof drawer.scrollIntoView === "function") {
+				setTimeout(function() {
+					try { drawer.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (e) { drawer.scrollIntoView(); }
+				}, 40);
+			}
+		}
 	};
 
 	window.pwFoAction = function(act) {

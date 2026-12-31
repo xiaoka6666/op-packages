@@ -1,7 +1,6 @@
 <%
 local map = self.map
 local api = map.api
-local xml = require "luci.xml"
 local section_tag = api.is_js_luci() and "div" or "fieldset"
 
 local init_normal_count = 0
@@ -123,7 +122,7 @@ end
 local init_route_href = api.url("node_list")
 local init_route_tip = translate("Node Manage")
 if init_is_shunt then
-	init_route_href = api.url("simple_shunt")
+	init_route_href = api.url("simple_shunt") .. "?tab=rules"
 	init_route_tip = translate("Open Simple Shunt")
 elseif init_fo_enabled then
 	init_route_href = api.url("failover")
@@ -1233,7 +1232,26 @@ end
 	.pw-chain-kv-val {
 		text-align: right;
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-		word-break: break-all;
+		overflow-wrap: break-word;
+		word-break: normal;
+		min-width: 0;
+	}
+	.pw-chain-copy-wrap {
+		display: inline-flex;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 4px;
+		max-width: 100%;
+		min-width: 0;
+	}
+	.pw-chain-copy-wrap > .pw-priv-blur {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		min-width: 0;
+	}
+	.pw-chain-copy-wrap > button.pw-bare-btn {
+		flex-shrink: 0;
 	}
 	.pw-ul-pill-btn {
 		cursor: pointer;
@@ -1272,13 +1290,13 @@ end
 		<div class="pw-bar-outbound">
 			<div class="pw-outbound-main">
 				<span class="pw-outbound-lbl"><%:Active Outbound%></span>
-				<span id="pw_active_route_txt" class="pw-outbound-val"><a class="pw-outbound-link" href="<%=init_route_href%>" title="<%=xml.pcdata(init_route_tip)%>"><%
+				<span id="pw_active_route_txt" class="pw-outbound-val"><a class="pw-outbound-link" href="<%=init_route_href%>" title="<%=api.pcdata(init_route_tip)%>"><%
 					if init_ob_prefix ~= "" then
-				-%><span class="pw-ob-prefix"><%=xml.pcdata(init_ob_prefix)%></span><span class="pw-ob-sep">›</span><%
+				-%><span class="pw-ob-prefix"><%=api.pcdata(init_ob_prefix)%></span><span class="pw-ob-sep">›</span><%
 					end
-				-%><span class="pw-ob-name"><%=xml.pcdata(init_ob_name)%></span><%
+				-%><span class="pw-ob-name"><%=api.pcdata(init_ob_name)%></span><%
 					if init_ob_proto ~= "" then
-				-%><span class="pw-ob-proto"><%=xml.pcdata(init_ob_proto)%></span><%
+				-%><span class="pw-ob-proto"><%=api.pcdata(init_ob_proto)%></span><%
 					end
 					if init_ob_rtt and init_ob_rtt > 0 then
 						local init_rtt_cls = (init_ob_rtt > 280) and " is-slow" or ((init_ob_rtt >= 130) and " is-mid" or "")
@@ -1289,7 +1307,7 @@ end
 			<div class="pw-outbound-actions">
 				<a id="pw_warp_guard_badge" class="pw-pill pw-pill-green" href="<%=api.url('other')%>?tab=core&amp;kwl_hl=_warp_clean_exit" style="border:none;<%=init_warp_active and '' or 'display:none;'%>;" title="<%:WARP Exit Active%>">☁ <%:WARP Clean Exit%></a>
 				<a id="pw_fo_guard_badge" class="pw-pill pw-pill-blue" href="<%=api.url('failover')%>" style="border:none;<%=(init_fo_enabled and init_is_shunt) and '' or 'display:none;'%>;" title="<%:Smart Optimal%>"><%:Smart Optimal%></a>
-				<a id="pw_route_mode_badge" class="pw-mode-badge<%=init_is_rh and ' is-rh' or ''%>" href="javascript:void(0)" onclick="pwOpenRouteModeMenu(this, event);return false;" style="<%=init_mode_badge ~= '' and '' or 'display:none;'%>;" title="<%:Click to quick-switch routing mode (Rule Shunt / Global Proxy / GFW / Direct)%>"><%=xml.pcdata(init_mode_badge ~= '' and (init_mode_badge .. ' ▾') or '')%></a>
+				<a id="pw_route_mode_badge" class="pw-mode-badge<%=init_is_rh and ' is-rh' or ''%>" href="javascript:void(0)" onclick="pwOpenRouteModeMenu(this, event);return false;" style="<%=init_mode_badge ~= '' and '' or 'display:none;'%>;" title="<%:Click to quick-switch routing mode (Rule Shunt / Global Proxy / GFW / Direct)%>"><%=api.pcdata(init_mode_badge ~= '' and (init_mode_badge .. ' ▾') or '')%></a>
 				<button type="button" id="pw_liveswitch_toggle" class="pw-bare-btn pw-liveswitch-pill" onclick="pwToggleLiveSwitch()" title="<%:Zero-Reload Live Switchboard%>">⚡ <%:Live Switch%></button>
 			</div>
 		</div>
@@ -1467,14 +1485,14 @@ end
 				<div style="min-width:0;flex:1 1 280px;font-size:12.5px;line-height:1.45;">
 					<b>🛡 <%:Custom JSON Override Auto-Bypassed%>:</b> <%:Your Sing-Box JSON Merge-Patch failed schema validation and was safely bypassed so proxy service stayed online.%>
 				</div>
-				<a class="btn cbi-button cbi-button-action" style="margin:0 !important;font-size:12px;padding:2px 10px;" href="<%=api.url('other')%>"><%:Inspect Override%> →</a>
+				<a class="btn cbi-button cbi-button-action" style="margin:0 !important;font-size:12px;padding:2px 10px;" href="<%=api.url('other')%>?tab=core"><%:Inspect Override%> →</a>
 			</div>
 		</div>
 		<div id="pw_sub_quota_strip" class="alert-message warning pw-inline-alert" style="display:none;margin-top:10px;margin-bottom:0;">
 			<div class="pw-alert-body" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;width:100%;">
 				<div id="pw_sub_quota_items" style="min-width:0;flex:1 1 280px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:12.5px;line-height:1.45;"></div>
 				<div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;">
-					<a class="btn cbi-button cbi-button-action" style="margin:0 !important;font-size:12px;padding:2px 10px;" href="<%=api.url('node_list')%>?tab=subscribe"><%:Manage Subscriptions%> →</a>
+					<a class="btn cbi-button cbi-button-action" style="margin:0 !important;font-size:12px;padding:2px 10px;" href="<%=api.url('node_list')%>?tab=overview"><%:Manage Subscriptions%> →</a>
 					<button type="button" class="pw-bare-btn" style="padding:2px 6px;font-size:15px;line-height:1;opacity:0.68;cursor:pointer;" title="<%:Snooze for 12 hours%>" onclick="pwDismissSubQuotaStrip()">×</button>
 				</div>
 			</div>
@@ -1502,7 +1520,7 @@ end
 			var APPNAME = '<%=map.config%>';
 			var _ASSETS = '/luci-static/kwall/';
 			var CHECK_IP_URL = '<%=api.url("ip")%>';
-			var SIMPLE_SHUNT_BASE = '<%=api.url("simple_shunt")%>';
+			var SIMPLE_SHUNT_BASE = '<%=api.url("simple_shunt")%>?tab=rules';
 			var FAILOVER_URL = '<%=api.url("failover")%>';
 			var NODE_LIST_URL = '<%=api.url("node_list")%>';
 			var LIVE_SWITCH_DATA_URL = '<%=api.url("live_switch_data")%>';
@@ -2265,8 +2283,8 @@ end
 						+ '<span class="pw-pill pw-pill-blue" style="font-size:10.5px;">' + escHtml(entry.dns_mode === "direct_dns" ? "<%:Direct DNS Resolved%>" : "<%:Direct IP%>") + '</span>'
 						+ '</div>'
 						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Entry Node%></span><span class="pw-chain-kv-val" style="font-family:inherit;font-weight:600;">' + escHtml(entry.remarks || "--") + (entry.protocol ? (' <span style="opacity:0.68;">(' + escHtml(entry.protocol) + ')</span>') : '') + '</span></div>'
-						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Server Host%></span><span class="pw-chain-kv-val"><span class="pw-priv-blur">' + escHtml(eHostPort) + '</span>' + (entry.host ? (' <button type="button" class="pw-bare-btn" style="cursor:pointer;opacity:0.75;padding:0 3px;" data-cp="' + escHtml(eHostPort) + '" onclick="pwCopyChainText(this.getAttribute(\'data-cp\'), \'Entry Host\')" title="<%:Copy%>">📋</button>') : '') + '</span></div>'
-						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Entry IP%></span><span class="pw-chain-kv-val" style="font-weight:700;">' + (entry.ip ? ('<span class="pw-priv-blur">' + escHtml(entry.ip) + '</span> <button type="button" class="pw-bare-btn" style="cursor:pointer;opacity:0.75;padding:0 3px;" data-cp="' + escHtml(entry.ip) + '" onclick="pwCopyChainText(this.getAttribute(\'data-cp\'), \'Entry IP\')" title="<%:Copy%>">📋</button>') : '--') + '</span></div>'
+						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Server Host%></span><span class="pw-chain-kv-val"><span class="pw-chain-copy-wrap"><span class="pw-priv-blur" title="' + escHtml(eHostPort) + '">' + escHtml(eHostPort) + '</span>' + (entry.host ? ('<button type="button" class="pw-bare-btn" style="cursor:pointer;opacity:0.75;padding:0 3px;" data-cp="' + escHtml(eHostPort) + '" onclick="pwCopyChainText(this.getAttribute(\'data-cp\'), \'Entry Host\')" title="<%:Copy%>">📋</button>') : '') + '</span></span></div>'
+						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Entry IP%></span><span class="pw-chain-kv-val" style="font-weight:700;">' + (entry.ip ? ('<span class="pw-chain-copy-wrap"><span class="pw-priv-blur">' + escHtml(entry.ip) + '</span><button type="button" class="pw-bare-btn" style="cursor:pointer;opacity:0.75;padding:0 3px;" data-cp="' + escHtml(entry.ip) + '" onclick="pwCopyChainText(this.getAttribute(\'data-cp\'), \'Entry IP\')" title="<%:Copy%>">📋</button></span>') : '--') + '</span></div>'
 						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Entry Region%></span><span class="pw-chain-kv-val" style="font-family:inherit;">' + eFlagHtml + escHtml(eLoc) + '</span></div>'
 						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Entry ASN / ISP%></span><span class="pw-chain-kv-val" style="font-family:inherit;"><span class="pw-priv-blur">' + escHtml(eIsp) + '</span></span></div>'
 						+ (entry.iface ? ('<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Bound Interface%></span><span class="pw-chain-kv-val">' + escHtml(entry.iface) + '</span></div>') : '')
@@ -2279,7 +2297,7 @@ end
 						+ '<span class="pw-pill ' + (xIp ? 'pw-pill-green' : 'pw-pill-slate') + '" style="font-size:10.5px;">' + escHtml(xIp ? "<%:Live Tunnel Verified%>" : "<%:Service Stopped%>") + '</span>'
 						+ '</div>'
 						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Landing Hop%></span><span class="pw-chain-kv-val" style="font-family:inherit;font-weight:600;">' + escHtml(hops.length ? (hops[hops.length - 1].remarks || "--") : "--") + '</span></div>'
-						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Public Exit IP%></span><span class="pw-chain-kv-val" style="font-weight:700;">' + (xIp ? ('<span class="pw-priv-blur">' + escHtml(xIp) + '</span> <button type="button" class="pw-bare-btn" style="cursor:pointer;opacity:0.75;padding:0 3px;" data-cp="' + escHtml(xIp) + '" onclick="pwCopyChainText(this.getAttribute(\'data-cp\'), \'Exit IP\')" title="<%:Copy%>">📋</button>') : '--') + '</span></div>'
+						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Public Exit IP%></span><span class="pw-chain-kv-val" style="font-weight:700;">' + (xIp ? ('<span class="pw-chain-copy-wrap"><span class="pw-priv-blur">' + escHtml(xIp) + '</span><button type="button" class="pw-bare-btn" style="cursor:pointer;opacity:0.75;padding:0 3px;" data-cp="' + escHtml(xIp) + '" onclick="pwCopyChainText(this.getAttribute(\'data-cp\'), \'Exit IP\')" title="<%:Copy%>">📋</button></span>') : '--') + '</span></div>'
 						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Exit Country%></span><span class="pw-chain-kv-val" style="font-family:inherit;">' + xFlagHtml + escHtml(xLoc) + '</span></div>'
 						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Exit ISP%></span><span class="pw-chain-kv-val" style="font-family:inherit;"><span class="pw-priv-blur">' + escHtml(xIsp) + '</span></span></div>'
 						+ '<div class="pw-chain-kv"><span class="pw-chain-kv-lbl"><%:Topology%></span><span class="pw-chain-kv-val" style="font-family:inherit;">' + escHtml(res.arch_label || "--") + '</span></div>'
@@ -2873,7 +2891,7 @@ end
 						} else {
 							showLsToast("✓ <%:Saved%>: " + (res.target_remark || target), false);
 						}
-						if (res.node_label || res.target_remark) {
+						if ((res.node_label || res.target_remark) && scope !== "shunt_rule") {
 							var routeTxt = document.getElementById("pw_active_route_txt");
 							var nmEl = routeTxt && routeTxt.querySelector(".pw-ob-name");
 							var cleanRmk = String(res.target_remark || res.node_label || "")
@@ -2881,6 +2899,30 @@ end
 								.replace(/^.*?\s*→\s*/, "");
 							if (nmEl && cleanRmk) {
 								nmEl.textContent = cleanRmk;
+							}
+							var pickedNode = null;
+							if (lsData && Array.isArray(lsData.nodes)) {
+								for (var ni = 0; ni < lsData.nodes.length; ni++) {
+									if (lsData.nodes[ni] && lsData.nodes[ni].id === target) {
+										pickedNode = lsData.nodes[ni];
+										break;
+									}
+								}
+							}
+							var prEl = routeTxt && routeTxt.querySelector(".pw-ob-proto");
+							if (prEl && pickedNode && pickedNode.protocol) {
+								prEl.textContent = pickedNode.protocol;
+							}
+							var rtEl = routeTxt && routeTxt.querySelector(".pw-ob-rtt");
+							var nextMs = pickedNode ? Number(pickedNode.rtt || 0) : 0;
+							if (rtEl) {
+								if (nextMs > 0) {
+									rtEl.style.display = "";
+									rtEl.className = "pw-ob-rtt" + (nextMs > 280 ? " is-slow" : (nextMs >= 130 ? " is-mid" : ""));
+									rtEl.textContent = nextMs + " ms";
+								} else {
+									rtEl.style.display = "none";
+								}
 							}
 						}
 						if (scope === "global") {
@@ -3049,7 +3091,8 @@ end
 						var bCc = mLoc ? mLoc[1].trim().toUpperCase() : "";
 						if (!bIp || !bCc) { pill.style.display = "none"; return; }
 						var rCc = routerInfo.cc || "";
-						if (rCc && rCc !== "CN" && bCc === "CN") {
+						var isTempDirect = (latestModeState && latestModeState.active_key === "direct");
+						if (!isTempDirect && rCc && rCc !== "CN" && bCc === "CN") {
 							pill.className = "pw-pill pw-pill-amber";
 							var dohFixHtml = (!routerInfo.block_browser_doh)
 								? (' <button type="button" class="pw-bare-btn" style="margin-left:5px;padding:0 5px;border-radius:4px;border:1px solid currentColor;font-size:10.5px;font-weight:700;cursor:pointer;color:inherit;" onclick="pwQuickEnableBlockBrowserDoh(this, event)" title="<%:Reject LAN browser private DoH (443/853) with fast TCP RST so browsers immediately fall back to router FakeIP/shunted DNS%>">🛡 <%:Block Browser DoH%></button>')
