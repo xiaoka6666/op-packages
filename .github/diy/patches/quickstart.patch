@@ -39,3 +39,15 @@
  
  msgid "RAID"
  msgstr "磁盘阵列"
+
+--- a/luci-app-quickstart/Makefile
++++ b/luci-app-quickstart/Makefile
+@@ -6,7 +6,7 @@
+ include $(TOPDIR)/rules.mk
+ 
+ LUCI_TITLE:=LuCI support for quickstart 
+-LUCI_DEPENDS:=+quickstart +luci-app-store
++LUCI_DEPENDS:=+quickstart +ttyd
+ LUCI_EXTRA_DEPENDS:=quickstart (>=0.19.4-1)
+ LUCI_PKGARCH:=all
+
